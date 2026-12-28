@@ -1,0 +1,52 @@
+# Powercom UPS beeper
+
+Read, mute or re-enable a Powercom UPS alarm from Windows PowerShell. A watch mode handles units that turn the beeper back on after a while. It uses Windows USB HID directly.
+
+**Tested hardware** — one Powercom USB device with VID `0D9F` and PID `0004`. Firmware behavior can vary. The script refuses ambiguous device matches.
+
+> Muting can silence an important warning during a power outage. Keep an independent way to monitor battery state. Watch mode also mutes on battery power.
+
+## Try it
+
+Connect the UPS by USB. In Windows PowerShell 5.1, open the extracted project directory. Start with the read-only command.
+
+```powershell
+.\Mute-UpsBeeper.ps1 -Status
+```
+
+| Command | Effect |
+| --- | --- |
+| `.\Mute-UpsBeeper.ps1` | Mute once if currently enabled |
+| `.\Mute-UpsBeeper.ps1 -Watch` | Check every five seconds and mute again if needed |
+| `.\Mute-UpsBeeper.ps1 -Enable` | Restore the beeper after stopping watch mode |
+
+Stop an interactive watcher with Ctrl+C. Run only one watcher across all sessions. Status can be read while a watcher runs. State changes and errors go to `Mute-UpsBeeper.log` beside the script. Keep the folder writable.
+
+## Start at sign-in
+
+Keep the scripts together in a permanent directory. The optional launcher requires Windows Script Host and VBScript. Preview the task before registering it.
+
+```powershell
+.\Set-WatchTask.ps1 -WhatIf
+.\Set-WatchTask.ps1
+```
+
+To stop and remove the task and restore sound, run
+
+```powershell
+.\Set-WatchTask.ps1 -Remove
+.\Mute-UpsBeeper.ps1 -Enable
+.\Mute-UpsBeeper.ps1 -Status
+```
+
+## Why read before writing?
+
+On the tested unit, HID Power Device usage `0x84:0x5A` (AudibleAlarmControl) reports `2` for enabled and `3` for muted. Writing `1` toggled the setting. The next few reads could still show the old state. Repeating a write too soon could undo the first one.
+
+The embedded C# locates the feature report, reads it and changes only that usage. A one-shot command waits up to 20 seconds for confirmation before a retry. Watch mode also records diagnostic flags from reports `0xA0` through `0xA6` when available. Unknown states do not trigger writes.
+
+## Checks
+
+Run `.\tests\check.ps1` to compile the embedded code and exercise device selection with mock IDs. The check never opens a device. For hardware diagnostics, use `-Status` and verify the USB ID in Device Manager before trying any write.
+
+[MIT license](LICENSE)
