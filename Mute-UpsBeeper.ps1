@@ -19,11 +19,26 @@ param(
   [Parameter(ParameterSetName='Enable')][switch]$Enable,
   [Parameter(ParameterSetName='Status')][switch]$Status,
   [Parameter(ParameterSetName='Status')][switch]$Detailed,
-  [Parameter(ParameterSetName='Watch')][switch]$Watch    # run forever: re-mute within ~5 s whenever the UPS re-enables the beeper
+  [Parameter(ParameterSetName='Watch')][switch]$Watch,
+  [Parameter(ParameterSetName='Watch')][ValidateRange(2,3600)][int]$PollSeconds = 5,
+  [ValidateRange(1,256)][int]$MaxLogMB = 5,
+  [Parameter(ParameterSetName='Status')][ValidatePattern('^[a-fA-F0-9]{4}$')][string]$ProductId = '0004',
+  [Parameter(ParameterSetName='List')][switch]$List
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Detailed -and -not $Status) { throw 'Use -Detailed with -Status.' }
+if ($PSCmdlet.ParameterSetName -eq 'List' -and !$List) { throw 'Use -List to enumerate UPS devices.' }
+if ($PSCmdlet.ParameterSetName -eq 'Status' -and !$Status) { throw 'Status parameters require -Status.' }
+if ($List) {
+  Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'HID\VID_0D9F&PID_*' } |
+    ForEach-Object {
+      if ($_.InstanceId -match 'PID_([0-9A-F]{4})') {
+        [pscustomobject]@{ ProductId=$Matches[1]; Name=$_.FriendlyName; Status=$_.Status; Writable=($Matches[1] -eq '0004') }
+      }
+    }
+  return
+}
+if ($PSBoundParameters.ContainsKey('PollSeconds') -and !$Watch) { throw 'Use -PollSeconds with -Watch.' }
 $scriptPath = $MyInvocation.MyCommand.Path
 $logFile = [System.IO.Path]::ChangeExtension($scriptPath, '.log')
 
@@ -32,7 +47,16 @@ function Log([string]$message) {
   Write-Output $line
   # Retry transient file locks.
   for ($try = 0; $try -lt 10; $try++) {
-    try { Add-Content -Path $logFile -Value $line -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 500 }
+    try {
+      if ((Test-Path -LiteralPath $logFile) -and (Get-Item -LiteralPath $logFile).Length -ge ($MaxLogMB * 1MB)) {
+        Move-Item -LiteralPath $logFile -Destination "$logFile.1" -Force
+      }
+      Add-Content -LiteralPath $logFile -Value $line -ErrorAction Stop
+      break
+    } catch {
+      if ($try -eq 9) { Write-Warning 'Unable to update beeper log.' }
+      Start-Sleep -Milliseconds 500
+    }
   }
 }
 
@@ -125,10 +149,11 @@ function Get-StateName([uint32]$v) {
 }
 
 function Find-UpsPath {
+  param([ValidatePattern('^[0-9a-fA-F]{4}$')][string]$PidHex = '0004')
   # The device may not be enumerated yet right after logon/boot: retry for ~30 s.
   for ($i = 0; $i -lt 10; $i++) {
     $dev = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
-      Where-Object { $_.InstanceId -like 'HID\VID_0D9F&PID_0004\*' -or $_.InstanceId -like 'HID\VID_0D9F&PID_0004&*' })
+      Where-Object { $_.InstanceId -like "HID\VID_0D9F&PID_$PidHex\*" -or $_.InstanceId -like "HID\VID_0D9F&PID_$PidHex&*" })
     if ($dev.Count -gt 1) { throw 'Multiple matching HID interfaces found. Refusing to choose one.' }
     if ($dev.Count -eq 1) {
       return '\\?\' + ($dev[0].InstanceId -replace '\\', '#') + '#{4d1e55b2-f16f-11cf-88cb-001111000030}'
@@ -164,8 +189,8 @@ try {
     if (-not $held) { throw 'Another writer is active. Stop the watcher first.' }
   }
 if ($Watch) {
-  # Runs forever: the UPS on its own re-enables the beeper every 0.5..3 h, so poll every
-  # 5 s, re-mute it at once and log every state change (to find out what resets it).
+  # Runs forever: the UPS on its own re-enables the beeper every 0.5..3 h, so poll at the
+  # configured interval, re-mute it at once and log every state change (to find out what resets it).
   Log 'watch started'
   $path = $null; $prev = ''; $lastErr = ''; $hold = Get-Date
   while ($true) {
@@ -191,26 +216,27 @@ if ($Watch) {
       $path = $null
       Start-Sleep -Seconds 25
     }
-    Start-Sleep -Seconds 5
+    Start-Sleep -Seconds $PollSeconds
   }
 }
 
 try {
-  $path = Find-UpsPath
-  if (-not $path) { Log 'ERROR: Powercom UPS (USB 0D9F:0004) not found'; exit 2 }
+  $path = Find-UpsPath -PidHex $ProductId
+  if (-not $path) { Log "ERROR: Powercom UPS (USB 0D9F:$ProductId) not found"; exit 2 }
 
   $current = [PcmUpsBeeper]::Read($path)
   if ($Status) {
     if ($Detailed) {
-      $flags = Get-UpsFlags $path
+      $flags = if ($ProductId -eq '0004') { Get-UpsFlags $path } else { '?' }
       [pscustomobject]@{
         Device = 'Powercom USB HID'
-        UsbId = '0D9F:0004'
-        Beeper = Get-StateName $current
+        UsbId = "0D9F:$ProductId"
+        Beeper = if ($ProductId -eq '0004') { Get-StateName $current } else { "raw($current)" }
         Power = Get-PowerSource $flags
         Flags = $flags
       }
     } else {
+      if ($ProductId -ne '0004') { Write-Output "AudibleAlarmControl raw value: $current"; exit 0 }
       Write-Output ("UPS beeper: " + (Get-StateName $current))
     }
     exit 0

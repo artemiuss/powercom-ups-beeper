@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+<rect width="1280" height="640" fill="#0e1826"/><g transform="translate(978 306)" color="#ffc567" stroke="currentColor"><g fill="none" stroke-opacity=".15"><circle r="307"/><circle r="267"/><circle r="227"/></g><rect x="-114" y="-165" width="228" height="330" rx="21" fill="#2e2927" stroke-width="7"/><rect x="-73" y="-118" width="146" height="95" rx="8" fill="#101820" stroke-width="4"/><path d="M-55 -68h30l13 -24 21 49 11 -25h35" stroke-width="6" fill="none"/><circle r="12" cy="18" fill="currentColor"/><path d="M-74 66H74M-74 88H74M-74 110H74" stroke-width="6" stroke-linecap="round"/><path d="M145 -107 Q182 -74 145 -41 M165 -125 Q225 -74 165 -23" stroke-width="7" fill="none" stroke-linecap="round"/></g>
+<g font-family="Lato, sans-serif"><text x="85" y="104" fill="#ffc567" font-size="25" font-weight="bold" letter-spacing="4">USB HID  /  WINDOWS</text>
+<text x="80" y="243" fill="#f7faff" font-weight="900" font-size="92">Powercom<tspan x="80" dy="96">UPS beeper</tspan></text>
+<text x="85" y="423" fill="#c4d0e3" font-size="35">Read the alarm state and control<tspan x="85" dy="46">the beeper from PowerShell.</tspan></text>
+<text x="85" y="559" font-size="23" font-family="Hack,monospace" fill="#ffc567">github.com/artemiuss</text></g></svg>

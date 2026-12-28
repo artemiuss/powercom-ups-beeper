@@ -15,6 +15,11 @@ For i = 0 To WScript.Arguments.Count - 1
   Select Case LCase(WScript.Arguments(i))
     Case "-watch", "-status", "-enable"
       command = command & " " & WScript.Arguments(i)
+    Case "-pollseconds", "-maxlogmb"
+      If i + 1 >= WScript.Arguments.Count Then WScript.Quit 2
+      If Not IsNumeric(WScript.Arguments(i + 1)) Then WScript.Quit 2
+      command = command & " " & WScript.Arguments(i) & " " & CStr(CLng(WScript.Arguments(i + 1)))
+      i = i + 1
     Case Else
       WScript.Quit 2
   End Select

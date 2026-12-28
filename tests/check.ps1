@@ -27,3 +27,19 @@ foreach ($case in @{'00001000'='mains'; '10001001'='battery'; '?'='unknown'; '1'
     if ((Get-PowerSource $case.Key) -ne $case.Value) { throw "Wrong source for $($case.Key)" }
 }
 'Powercom checks passed'
+if ((Find-UpsPath -PidHex '0005') -notlike '*PID_0005#1#*') { throw 'Read-only PID selection failed' }
+$conflict = $false
+try { & $script -ProductId '0005' -Enable }
+catch [Management.Automation.ParameterBindingException] { $conflict = $true }
+if (!$conflict) { throw 'Alternate PID must reject writes.' }
+$logger = $tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Log'}, $true)
+. ([scriptblock]::Create($logger.Extent.Text))
+$MaxLogMB = 1
+$logFile = Join-Path $env:TEMP ("ups-" + [guid]::NewGuid() + ".log")
+try {
+    [IO.File]::WriteAllText($logFile, ('a' * 1MB))
+    Log 'rotation test' | Out-Null
+    if (!(Test-Path "$logFile.1") -or (Get-Item $logFile).Length -gt 1024) { throw 'Rotation failed' }
+} finally {
+    Remove-Item -LiteralPath $logFile,"$logFile.1" -Force -ErrorAction SilentlyContinue
+}
