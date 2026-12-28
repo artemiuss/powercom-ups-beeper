@@ -1,5 +1,7 @@
 # Powercom UPS beeper
 
+[![Checks](https://github.com/artemiuss/powercom-ups-beeper/actions/workflows/checks.yml/badge.svg)](https://github.com/artemiuss/powercom-ups-beeper/actions/workflows/checks.yml) · [Latest release](https://github.com/artemiuss/powercom-ups-beeper/releases/latest)
+
 Read, mute or re-enable a Powercom UPS alarm from Windows PowerShell. A watch mode handles units that turn the beeper back on after a while. It uses Windows USB HID directly.
 
 **Tested hardware** — one Powercom USB device with VID `0D9F` and PID `0004`. Firmware behavior can vary. The script refuses ambiguous device matches.
@@ -13,6 +15,10 @@ Connect the UPS by USB. In Windows PowerShell 5.1, open the extracted project di
 ```powershell
 .\Mute-UpsBeeper.ps1 -Status
 ```
+
+For a read-only report of the power source, beeper and raw status flags, run `.\Mute-UpsBeeper.ps1 -Status -Detailed`. Power shows `unknown` if the status text is unavailable. The detailed result is a PowerShell object, so you can pipe it to `ConvertTo-Json`.
+
+![Powercom status report with mains power and a muted beeper](docs/images/status.png)
 
 | Command | Effect |
 | --- | --- |
@@ -47,6 +53,6 @@ The embedded C# locates the feature report, reads it and changes only that usage
 
 ## Checks
 
-Run `.\tests\check.ps1` to compile the embedded code and exercise device selection with mock IDs. The check never opens a device. For hardware diagnostics, use `-Status` and verify the USB ID in Device Manager before trying any write.
+Run `.\tests\check.ps1` to compile the embedded code and test device selection with mock IDs, state decoding and power flags. The check never opens a device. For hardware diagnostics, use `-Status` and verify the USB ID in Device Manager before trying any write.
 
 [MIT license](LICENSE)

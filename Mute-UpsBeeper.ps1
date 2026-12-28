@@ -18,10 +18,12 @@
 param(
   [Parameter(ParameterSetName='Enable')][switch]$Enable,
   [Parameter(ParameterSetName='Status')][switch]$Status,
+  [Parameter(ParameterSetName='Status')][switch]$Detailed,
   [Parameter(ParameterSetName='Watch')][switch]$Watch    # run forever: re-mute within ~5 s whenever the UPS re-enables the beeper
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Detailed -and -not $Status) { throw 'Use -Detailed with -Status.' }
 $scriptPath = $MyInvocation.MyCommand.Path
 $logFile = [System.IO.Path]::ChangeExtension($scriptPath, '.log')
 
@@ -147,6 +149,12 @@ function Get-UpsFlags([string]$path) {
   return '?'
 }
 
+function Get-PowerSource([string]$Flags) {
+  if ($Flags -cmatch '^1[01]{7}$') { return 'battery' }
+  if ($Flags -cmatch '^0[01]{7}$') { return 'mains' }
+  return 'unknown'
+}
+
 # Only one writer may toggle the device in this session.
 $lock = New-Object Threading.Mutex($false, 'PowercomUpsBeeper-0D9F-0004')
 $held = $false
@@ -167,7 +175,7 @@ if ($Watch) {
       $flags = Get-UpsFlags $path
       $key = "$cur|$flags"
       if ($key -ne $prev) {
-        $src = if ($flags -like '1*') { 'battery' } elseif ($flags -eq '?') { '?' } else { 'mains' }
+        $src = Get-PowerSource $flags
         Log ("state: beeper=" + (Get-StateName $cur) + " flags=$flags power=$src")
         $prev = $key
       }
@@ -192,7 +200,21 @@ try {
   if (-not $path) { Log 'ERROR: Powercom UPS (USB 0D9F:0004) not found'; exit 2 }
 
   $current = [PcmUpsBeeper]::Read($path)
-  if ($Status) { Write-Output ("UPS beeper: " + (Get-StateName $current)); exit 0 }
+  if ($Status) {
+    if ($Detailed) {
+      $flags = Get-UpsFlags $path
+      [pscustomobject]@{
+        Device = 'Powercom USB HID'
+        UsbId = '0D9F:0004'
+        Beeper = Get-StateName $current
+        Power = Get-PowerSource $flags
+        Flags = $flags
+      }
+    } else {
+      Write-Output ("UPS beeper: " + (Get-StateName $current))
+    }
+    exit 0
+  }
 
   $wanted = if ($Enable) { 2 } else { 3 }
   if ($current -eq $wanted) { Write-Output ("UPS beeper already " + (Get-StateName $current)); exit 0 }
