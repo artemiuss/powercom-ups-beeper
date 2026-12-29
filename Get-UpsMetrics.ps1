@@ -368,9 +368,14 @@ function ConvertTo-HidFieldInfo($Field) {
 # The 0D9F:0004 controller copies each serial reply of the UPS into feature reports 0xA0..0xA6:
 # byte 0 counts the bytes received so far and the reply follows. $Block holds the seven payloads
 # plus a second read of 0xA0. Returns the reply only when it is complete and the buffer did not
-# change while it was read.
-function Get-UpsTextFrame([byte[]]$Block) {
+# change while it was read. With $Again, a second read of the whole block must match byte for byte,
+# because two complete replies of the same length can start with the same seven bytes.
+function Get-UpsTextFrame([byte[]]$Block, [byte[]]$Again) {
   if ($null -eq $Block -or $Block.Count -ne 56) { return $null }
+  if ($PSBoundParameters.ContainsKey('Again')) {
+    if ($null -eq $Again -or $Again.Count -ne 56) { return $null }
+    for ($i = 0; $i -lt 56; $i++) { if ($Block[$i] -ne $Again[$i]) { return $null } }
+  }
   for ($i = 0; $i -lt 7; $i++) { if ($Block[$i] -ne $Block[49 + $i]) { return $null } }
   $n = [int]$Block[0]
   if ($n -lt 2 -or $n -gt 48) { return $null }
@@ -528,7 +533,7 @@ function ConvertTo-HomeAssistantStates {
   [pscustomobject]@{
     EntityId = "sensor.${Prefix}_beeper"
     State = if (-not $Metrics) { 'unavailable' } elseif ($Metrics.Beeper -in 'enabled', 'muted') { $Metrics.Beeper } else { 'unknown' }
-    Attributes = [ordered]@{ friendly_name = "$Name Beeper"; icon = 'mdi:volume-off' }
+    Attributes = [ordered]@{ friendly_name = "$Name Beeper"; icon = $(if ($Metrics -and $Metrics.Beeper -eq 'enabled') { 'mdi:volume-high' } else { 'mdi:volume-off' }) }
   }
 }
 
@@ -605,6 +610,12 @@ function Find-UpsInterface([string]$PidHex, [int]$Attempts = 3) {
   throw "Powercom UPS (USB 0D9F:$PidHex) not found."
 }
 
+# Megatec replies appear only where report 0xA0 holds seven bytes of an 8-byte feature report.
+# Units of the binary family use these reports differently, so they are not polled there.
+function Test-UpsReplyChannel([object[]]$Fields, [int]$FeatureLength) {
+  $FeatureLength -eq 8 -and @($Fields | Where-Object { $_.Type -eq 'Feature' -and $_.ReportId -eq 0xA0 -and $_.ReportCount -eq 7 }).Count -gt 0
+}
+
 # Polls the reply buffer until a Q1 status and an F rating reply were seen.
 # The controller refreshes the buffer about every 3 s.
 function Read-UpsTextFrames([string]$Path, [int]$TimeoutMs = 4000) {
@@ -614,7 +625,7 @@ function Read-UpsTextFrames([string]$Path, [int]$TimeoutMs = 4000) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
       $frame = $null
-      try { $frame = Get-UpsTextFrame ([PcmUpsTelemetry]::ReadBlock($h, 0xA0, 7, 8)) } catch { }
+      try { $frame = Get-UpsTextFrame ([PcmUpsTelemetry]::ReadBlock($h, 0xA0, 7, 8)) ([PcmUpsTelemetry]::ReadBlock($h, 0xA0, 7, 8)) } catch { }
       if ($frame) { $parsed = ConvertFrom-UpsTextFrame $frame; if ($parsed) { $found[$parsed.Kind] = $parsed } }
       if ($found.ContainsKey('status') -and $found.ContainsKey('rating')) { break }
       Start-Sleep -Milliseconds 100
@@ -626,7 +637,7 @@ function Read-UpsTextFrames([string]$Path, [int]$TimeoutMs = 4000) {
 function Read-UpsMetrics([string]$Path, [string]$PidHex) {
   $snapshot = [PcmUpsTelemetry]::Read($Path, $false)
   $fields = @($snapshot.Fields | ForEach-Object { ConvertTo-HidFieldInfo $_ })
-  $frames = if ($PidHex -eq '0004') { Read-UpsTextFrames $Path } else { @() }
+  $frames = if ($PidHex -eq '0004' -and (Test-UpsReplyChannel $fields $snapshot.FeatureLength)) { Read-UpsTextFrames $Path } else { @() }
   ConvertTo-UpsMetrics -Fields $fields -Frames $frames -ProductId $PidHex
 }
 
@@ -658,8 +669,7 @@ if ($Diagnostics) {
   $snapshot = [PcmUpsTelemetry]::Read($path, $true)
   $fields = @($snapshot.Fields | ForEach-Object { ConvertTo-HidFieldInfo $_ })
   $frames = @()
-  $hasReplies = @($fields | Where-Object { $_.Type -eq 'Feature' -and $_.ReportId -eq 0xA0 -and $_.ReportCount -eq 7 }).Count -gt 0
-  if ($ProductId -eq '0004' -and $hasReplies) { $frames = Read-UpsTextFrames $path 6000 }
+  if ($ProductId -eq '0004' -and (Test-UpsReplyChannel $fields $snapshot.FeatureLength)) { $frames = Read-UpsTextFrames $path 6000 }
   [pscustomobject][ordered]@{
     Generated = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
     UsbId = '{0:X4}:{1:X4}' -f $snapshot.VendorId, $snapshot.ProductId
@@ -684,8 +694,14 @@ if (-not $HomeAssistant) {
   return
 }
 
-$settings = Get-HomeAssistantSettings $configFile $Url $EntityPrefix
-$token = Read-HomeAssistantToken $TokenPath
+# The scheduled task has no console, so loop mode also logs why it could not start.
+try {
+  $settings = Get-HomeAssistantSettings $configFile $Url $EntityPrefix
+  $token = Read-HomeAssistantToken $TokenPath
+} catch {
+  if ($IntervalSeconds) { Log "ERROR: startup: $($_.Exception.Message)" }
+  throw
+}
 if ($RemoveStates) {
   $states = @(ConvertTo-HomeAssistantStates -Metrics $null -Prefix $settings.EntityPrefix)
   Send-HomeAssistantStates $settings.Url $token $states -Remove
@@ -702,11 +718,15 @@ if (-not $IntervalSeconds) {
 
 # Long-running publisher. A single failed UPS read keeps the previous states; the second
 # marks the entities unavailable. Home Assistant errors back off up to 10 minutes.
+# The lock is per Windows session and ignores the prefix: one loop per signed-in user.
 $lock = New-Object Threading.Mutex($false, 'PowercomUpsMetrics')
 $held = $false
 try {
   try { $held = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
-  if (-not $held) { throw 'Another metrics publisher is running.' }
+  if (-not $held) {
+    Log 'ERROR: startup: Another metrics publisher is running in this Windows session.'
+    throw 'Another metrics publisher is running.'
+  }
   Log "metrics started: $($settings.Url) as $($settings.EntityPrefix), every $IntervalSeconds s"
   $upsError = ''; $haError = ''; $failures = 0; $retryAt = [datetime]::MinValue; $backoff = $IntervalSeconds; $path = $null
   while ($true) {
@@ -727,7 +747,8 @@ try {
         if ($haError) { Log 'Home Assistant reachable again'; $haError = '' }
         $backoff = $IntervalSeconds
       } catch {
-        if ($_.Exception.Message -ne $haError) { $haError = $_.Exception.Message; Log "ERROR: Home Assistant: $haError" }
+        # ToString() keeps the cmdlet's message, e.g. for a refused redirect.
+        if ($_.ToString() -ne $haError) { $haError = $_.ToString(); Log "ERROR: Home Assistant: $haError" }
         $retryAt = (Get-Date).AddSeconds($backoff)
         $backoff = [Math]::Min($backoff * 2, 600)
       }

@@ -18,7 +18,7 @@ Assert ($code.Contains('GenericRead = 0x80000000')) 'the device must be opened w
 if (-not ('PcmUpsTelemetry' -as [type])) { Add-Type -TypeDefinition $code }
 
 foreach ($name in 'Get-HidUsageName', 'Get-HidFieldPath', 'ConvertTo-HidFieldInfo', 'Get-UpsTextFrame', 'ConvertFrom-UpsTextFrame',
-                  'ConvertTo-UpsMetrics', 'ConvertTo-HomeAssistantStates', 'Get-HomeAssistantSettings', 'Read-HomeAssistantToken', 'Send-HomeAssistantStates') {
+                  'ConvertTo-UpsMetrics', 'ConvertTo-HomeAssistantStates', 'Test-UpsReplyChannel', 'Get-HomeAssistantSettings', 'Read-HomeAssistantToken', 'Send-HomeAssistantStates') {
   $f = $tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
   . ([scriptblock]::Create($f.Extent.Text))
 }
@@ -64,6 +64,22 @@ $buffers = @{}
   } finally { [Threading.Thread]::CurrentThread.CurrentCulture = $saved }
 }
 Assert ($null -eq (Get-UpsTextFrame ([byte[]]@(1, 2, 3)))) 'short block rejected'
+# Two complete Q1 replies of the same length can share the first seven bytes, which is all the
+# in-block check compares. A buffer that changed between two full reads must be rejected.
+$replyBytes = & $hexToBytes ((Get-Content (Join-Path $fixtures '0d9f-0004-reply-buffers.txt') | Where-Object { $_ -match '^status ' }) -split ' ')[1]
+$hybrid = [byte[]]$replyBytes.Clone()
+$hybrid[46] = [byte][char]'1'   # last flag of the Q1 reply: beeper on instead of off
+Assert ((Get-UpsTextFrame $replyBytes) -and (Get-UpsTextFrame $hybrid)) 'each block alone passes the in-block check'
+Assert ((Get-UpsTextFrame $replyBytes $replyBytes) -eq (Get-UpsTextFrame $replyBytes)) 'two identical reads are accepted'
+Assert ($null -eq (Get-UpsTextFrame $replyBytes $hybrid) -and $null -eq (Get-UpsTextFrame $hybrid $replyBytes)) 'a block that changed between reads is rejected'
+Assert ($null -eq (Get-UpsTextFrame $replyBytes $null) -and $null -eq (Get-UpsTextFrame $replyBytes ([byte[]]@(1)))) 'a missing second read is rejected'
+# Replies are polled only where report 0xA0 holds 7 bytes of an 8-byte feature report.
+$a0 = [pscustomobject]@{ Type = 'Feature'; ReportId = 0xA0; ReportCount = 7 }
+Assert (Test-UpsReplyChannel @($a0) 8) 'reply channel present'
+Assert (-not (Test-UpsReplyChannel @($a0) 17)) 'binary family with longer reports'
+Assert (-not (Test-UpsReplyChannel @([pscustomobject]@{ Type = 'Feature'; ReportId = 0xA0; ReportCount = 2 }) 8)) 'other layout of 0xA0'
+Assert (-not (Test-UpsReplyChannel @([pscustomobject]@{ Type = 'Input'; ReportId = 0xA0; ReportCount = 7 }) 8)) 'input reports do not count'
+Assert (-not (Test-UpsReplyChannel @() 8)) 'no 0xA0 report'
 Assert ($null -eq (ConvertFrom-UpsTextFrame "(218.0 218.0 218.0 010 50.0 26.5 35.0 0000100`r")) 'malformed reply rejected'
 
 # Metrics from selected, anonymized fields of the real diagnostics dump.
@@ -89,7 +105,7 @@ try { & $metricsScript -Sample -HomeAssistant } catch [Management.Automation.Par
 Assert $refused 'sample data cannot be published'
 Assert (@($diag.Fields | Where-Object { $_.Path -match 'Serial|Date|Name' -or $_.Bytes }).Count -eq 0) 'fixture omits identity fields and raw bytes'
 
-# HID values alone: the battery voltage still decodes from report 0x1A (1A 05 = 26.5 V).
+# HID values alone: without a reply the firmware family is unknown, so report 0x1A is not decoded.
 $hidOnly = ConvertTo-UpsMetrics -Fields $diag.Fields -Frames @() -ProductId '0004'
 Assert ($null -eq $hidOnly.BatteryVoltage -and $hidOnly.Beeper -eq 'raw(3)' -and $hidOnly.Power -eq 'mains' -and $hidOnly.Flags -eq '?' -and $null -eq $hidOnly.Temperature) 'without replies the firmware family is unknown'
 # Other 0D9F:0004 firmware reports 2 while muted (NUT issue #3903); never call that enabled without replies.
@@ -152,6 +168,16 @@ Assert ($null -eq (ConvertTo-UpsMetrics -Fields $bad -Frames $onlyRating -Produc
     Assert ($ps.Count -eq 9 -and ($ps | Where-Object { $_.EntityId -eq 'sensor.powercom_ups_power_source' }).State -eq 'unknown') 'unknown power'
     Assert (($ps | Where-Object { $_.EntityId -eq 'sensor.powercom_ups_battery_voltage' }).State -eq 'unavailable') 'missing values expire'
     Assert (($ps | Where-Object { $_.EntityId -eq 'sensor.powercom_ups_load' }).State -eq '0') 'zero is a measurement'
+    $loud = $m.PSObject.Copy(); $loud.Beeper = 'enabled'
+    Assert ((@(ConvertTo-HomeAssistantStates -Metrics $loud) | Where-Object { $_.EntityId -like '*_beeper' }).Attributes.icon -eq 'mdi:volume-high') 'enabled beeper icon'
+    # The Home Assistant files are tested against these exact payloads (tests/test_home_assistant.py).
+    $contract = Get-Content (Join-Path $fixtures 'home-assistant-states.json') -Raw | ConvertFrom-Json
+    foreach ($case in @(@('reading', $m), @('unreadable', $null))) {
+      $expected = $contract.($case[0]) | ConvertTo-Json -Depth 5 -Compress
+      $actual = [ordered]@{}
+      foreach ($s in ConvertTo-HomeAssistantStates -Metrics $case[1]) { $actual[$s.EntityId] = [ordered]@{ state = $s.State; attributes = $s.Attributes } }
+      Assert (($actual | ConvertTo-Json -Depth 5 -Compress) -eq $expected) "Home Assistant payloads match tests\fixtures\home-assistant-states.json ($($case[0]))"
+    }
   } finally { [Threading.Thread]::CurrentThread.CurrentCulture = $saved }
 }
 
@@ -231,6 +257,37 @@ Send-HomeAssistantStates 'http://ha.example:8123' 'tkn' $states -Remove
 Assert (@($calls | Where-Object { $_.Method -ne 'Delete' }).Count -eq 0 -and $calls.Count -eq $states.Count) 'DELETE on removal'
 Remove-Item function:Invoke-RestMethod
 
+# Loop mode logs startup errors beside the script, because the scheduled task has no console.
+# Runs a copy in a temporary folder with a dead URL and a temporary token path. Never reaches the loop.
+$work = Join-Path $env:TEMP ('ups-startup-' + [guid]::NewGuid())
+$null = New-Item -ItemType Directory -Path $work
+$copy = Join-Path $work 'Get-UpsMetrics.ps1'
+Copy-Item -LiteralPath $metricsScript -Destination $copy
+$startLoop = {
+  param([string]$TokenFile)
+  $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', "`"$copy`"", '-HomeAssistant', '-IntervalSeconds', '10', '-Url', 'http://127.0.0.1:9', '-TokenPath', "`"$TokenFile`"")
+  if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Check failed: loop mode did not stop at startup' }
+  $p.ExitCode
+}
+$mutex = $null
+try {
+  $code = & $startLoop (Join-Path $work 'missing.token')
+  $log = Get-Content -LiteralPath (Join-Path $work 'Get-UpsMetrics.log') -Raw
+  Assert ($code -eq 1 -and $log -match 'ERROR: startup: No Home Assistant token') "a missing token is logged (exit $code)"
+  $tokenFile = Join-Path $work 'dummy.token'
+  ConvertTo-SecureString 'dummy-token' -AsPlainText -Force | ConvertFrom-SecureString | Set-Content -LiteralPath $tokenFile
+  $mutex = New-Object Threading.Mutex($false, 'PowercomUpsMetrics')
+  Assert ($mutex.WaitOne(0)) 'test holds the publisher lock'
+  $code = & $startLoop $tokenFile
+  $log = Get-Content -LiteralPath (Join-Path $work 'Get-UpsMetrics.log') -Raw
+  Assert ($code -eq 1 -and $log -match 'ERROR: startup: Another metrics publisher is running') "a second loop is logged (exit $code)"
+  Assert ($log -notmatch 'metrics started') 'neither run reached the loop'
+} finally {
+  if ($mutex) { try { $mutex.ReleaseMutex() } catch { }; $mutex.Dispose() }
+  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # Parameter rules are enforced before any device access.
 foreach ($case in @(@{ Preview = $true }, @{ IntervalSeconds = 30 }, @{ HomeAssistant = $true; RemoveStates = $true; IntervalSeconds = 30 }, @{ TokenPath = 'x' })) {
   $refused = $false
@@ -250,6 +307,10 @@ if (Test-Path -LiteralPath $cscript) {
   }
   & $cscript //nologo (Join-Path $root 'Get-UpsMetrics.vbs') -IntervalSeconds | Out-Null
   Assert ($LASTEXITCODE -eq 2) 'a missing number is refused'
+  foreach ($bad in '1e3', '&H10', '1,5', '12345', '-5', '3.5') {
+    & $cscript //nologo (Join-Path $root 'Get-UpsMetrics.vbs') -IntervalSeconds $bad | Out-Null
+    Assert ($LASTEXITCODE -eq 2) "interval '$bad' is refused"
+  }
   # GitHub Actions propagates the most recent native exit code. All three
   # rejected launches returned the expected 2, so consume that result here.
   $global:LASTEXITCODE = 0

@@ -3,7 +3,10 @@
 '   wscript.exe Get-UpsMetrics.vbs -HomeAssistant -IntervalSeconds 30 -MaxLogMB 5
 Option Explicit
 Dim shell, command, rc, i
-Dim scriptPath, fso
+Dim scriptPath, fso, digits
+' One to four digits only. IsNumeric also accepts 1e3, &H10 and 1,5.
+Set digits = New RegExp
+digits.Pattern = "^[0-9]{1,4}$"
 Set fso = CreateObject("Scripting.FileSystemObject")
 scriptPath = fso.BuildPath(fso.GetParentFolderName(WScript.ScriptFullName), "Get-UpsMetrics.ps1")
 Set shell = CreateObject("WScript.Shell")
@@ -16,7 +19,7 @@ For i = 0 To WScript.Arguments.Count - 1
       command = command & " " & WScript.Arguments(i)
     Case "-intervalseconds", "-maxlogmb"
       If i + 1 >= WScript.Arguments.Count Then WScript.Quit 2
-      If Not IsNumeric(WScript.Arguments(i + 1)) Then WScript.Quit 2
+      If Not digits.Test(WScript.Arguments(i + 1)) Then WScript.Quit 2
       command = command & " " & WScript.Arguments(i) & " " & CStr(CLng(WScript.Arguments(i + 1)))
       i = i + 1
     Case Else
