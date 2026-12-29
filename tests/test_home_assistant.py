@@ -247,6 +247,30 @@ async def scenarios(ha):
     print("PASS removed states report missing")
 
 
+async def unforced(ha):
+    """Without a state change, HA's own minute tick must turn the status stale."""
+    hass = ha.hass
+    await ha.publish(READING)
+    check(hass.states.is_state(STATUS, "ok") and hass.states.is_state(PROBLEM, "off"), "status follows a publish")
+    now = dt_util.utcnow()
+    to_tick = 60 - now.second - now.microsecond / 1e6
+    # Readings that turn older than stale_after just after the next minute starts.
+    age = STALE_AFTER + 1 - to_tick
+    for entity_id, body in READING.items():
+        hass.states.async_remove(entity_id)
+        hass.states.async_set(entity_id, body["state"], body["attributes"], timestamp=now.timestamp() - age)
+    await hass.async_block_till_done()
+    check(hass.states.is_state(STATUS, "ok"), "still within the threshold")
+    await asyncio.sleep(to_tick + 3)
+    await hass.async_block_till_done()
+    check(hass.states.is_state(STATUS, "stale") and hass.states.is_state(PROBLEM, "on"), hass.states.get(STATUS))
+    # An identical cycle changes no state, only last_reported. The next minute tick
+    # (forced here) clears the status.
+    await ha.publish(READING)
+    check(await ha.status() == "ok", "a new cycle recovers by the next check")
+    print("PASS the status turns stale on its own at the next minute")
+
+
 async def notifications(ha):
     hass, calls = ha.hass, ha.calls
     check(all(hass.states.is_state(a, "on") for a in (
@@ -319,6 +343,7 @@ async def run(root):
     prepare(root, port)
     async with Instance(root, port) as ha:
         await scenarios(ha)
+        await unforced(ha)
         await notifications(ha)
         await ha.publish(READING)
         check(ha.prefixed() == sorted(NINE), "before restart")

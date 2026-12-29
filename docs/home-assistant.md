@@ -82,7 +82,7 @@ The text below the readings says whether they are current:
 
 ![The same card when no update arrived for seven minutes](images/home-assistant-stale.png)
 
-The firmware runtime estimate is the device's own figure. The tested unit reports 8 s per 1% charge, so 100% always reads about 13 min whatever the load. Use it as a rough lower bound, not a forecast. Status checks run at least once a minute.
+The firmware runtime estimate is the device's own figure. The tested unit reports 8 s per 1% charge, so 100% always reads about 13 min whatever the load. Use it as a rough lower bound, not a forecast. The status is checked when a reading changes and at the start of every minute, so a resumed publisher can take up to a minute to show as live again.
 
 ## 6. Detect stale readings
 

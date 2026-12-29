@@ -278,11 +278,18 @@ try {
   $tokenFile = Join-Path $work 'dummy.token'
   ConvertTo-SecureString 'dummy-token' -AsPlainText -Force | ConvertFrom-SecureString | Set-Content -LiteralPath $tokenFile
   $mutex = New-Object Threading.Mutex($false, 'PowercomUpsMetrics')
-  Assert ($mutex.WaitOne(0)) 'test holds the publisher lock'
-  $code = & $startLoop $tokenFile
-  $log = Get-Content -LiteralPath (Join-Path $work 'Get-UpsMetrics.log') -Raw
-  Assert ($code -eq 1 -and $log -match 'ERROR: startup: Another metrics publisher is running') "a second loop is logged (exit $code)"
-  Assert ($log -notmatch 'metrics started') 'neither run reached the loop'
+  $held = $false
+  try { $held = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
+  if ($held) {
+    $code = & $startLoop $tokenFile
+    $log = Get-Content -LiteralPath (Join-Path $work 'Get-UpsMetrics.log') -Raw
+    Assert ($code -eq 1 -and $log -match 'ERROR: startup: Another metrics publisher is running') "a second loop is logged (exit $code)"
+    Assert ($log -notmatch 'metrics started') 'neither run reached the loop'
+  } else {
+    # A real publisher runs in this session. Leave it alone.
+    $mutex.Dispose(); $mutex = $null
+    Write-Warning 'Skipped the second-instance check: a metrics publisher is running in this session.'
+  }
 } finally {
   if ($mutex) { try { $mutex.ReleaseMutex() } catch { }; $mutex.Dispose() }
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

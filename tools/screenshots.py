@@ -4,9 +4,14 @@ Starts Home Assistant on a loopback port in a temporary directory, posts the
 sample states from tests/fixtures/home-assistant-states.json through the REST API
 and captures the real frontend with Playwright. Nothing else is contacted.
 
-    python -m pip install homeassistant home-assistant-frontend playwright
+    python -m pip install homeassistant==2026.12.3 playwright
+    python -B tools/screenshots.py --requirements > /tmp/frontend.txt
+    python -m pip install -r /tmp/frontend.txt
     python -m playwright install --only-shell chromium
     python -B tools/screenshots.py docs/images
+
+--requirements prints the pinned packages of the integrations the frontend loads.
+Without them the page stays on "Loading".
 """
 
 import asyncio
@@ -142,5 +147,25 @@ async def main(out):
     os._exit(code)  # see tests/test_home_assistant.py
 
 
-if __name__ == "__main__":
+# Integrations whose packages the frontend needs on a fresh configuration.
+FRONTEND = ["frontend", "network", "map_tiles", "file_upload", "repairs", "system_log", "config", "http", "auth",
+            "onboarding", "conversation", "tts", "ffmpeg", "assist_pipeline", "assist_satellite", "hassio",
+            "infrared", "radio_frequency", "camera", "stream"]
+
+
+def requirements():
+    import homeassistant
+
+    components = Path(homeassistant.__file__).parent / "components"
+    found = set()
+    for name in FRONTEND:
+        manifest = components / name / "manifest.json"
+        if manifest.is_file():
+            found.update(json.loads(manifest.read_text()).get("requirements", []))
+    print("\n".join(sorted(found)))
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--requirements"]:
+    requirements()
+elif __name__ == "__main__":
     asyncio.run(main(Path(sys.argv[1]).resolve()))

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add a Home Assistant [dashboard card](docs/home-assistant.md#5-add-the-dashboard-card) for the nine published states. It labels the firmware runtime as an estimate of 8 s per percent that ignores the load.
+- Add a Home Assistant [dashboard card](https://github.com/artemiuss/powercom-ups-beeper/blob/main/docs/home-assistant.md#5-add-the-dashboard-card) for the nine published states. It labels the firmware runtime as an estimate of 8 s per percent that ignores the load.
 - Add an optional package that reports whether the states are current, frozen, missing or sent while the UPS cannot be read. It uses `last_reported`, so it works with the v0.3.0 publisher.
 - Add optional notifications for mains failure and return. They never fire when the publisher goes silent or the UPS cannot be read.
 - Document how to keep one set of UPS entities. The card lists sensors that look like a second source for the same UPS.

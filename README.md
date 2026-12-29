@@ -34,6 +34,8 @@ See the [Home Assistant setup](docs/home-assistant.md) for the optional publishe
 
 ![Home Assistant card with sample readings and a 13 min firmware runtime estimate](docs/images/home-assistant-dark.png)
 
+*Sample readings replayed from the captured 0D9F:0004 fixture.*
+
 ## Check and control the alarm
 
 Connect the UPS by USB. In Windows PowerShell 5.1, open the extracted project directory. Start with the read-only command.
