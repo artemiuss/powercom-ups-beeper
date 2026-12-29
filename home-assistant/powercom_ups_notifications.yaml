@@ -1,0 +1,72 @@
+# Optional notification examples for Powercom UPS Beeper. Uses the default prefix.
+# Replace persistent_notification.create with your notify action after testing.
+#
+# The power alerts fire only on a live mains <-> battery change: the previous reading must
+# be under stale_after seconds old. Silence, an unreadable UPS ("unavailable"), a Home
+# Assistant restart or a publisher returning after a gap never count as an outage.
+# The feed alert needs powercom_ups.yaml and is about the data, not about mains power.
+automation:
+  - id: powercom_ups_on_battery
+    alias: Powercom UPS on battery
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: sensor.powercom_ups_power_source
+        from: mains
+        to: battery
+    conditions:
+      - condition: template
+        value_template: "{{ (now() - trigger.from_state.last_reported).total_seconds() < 120 }}"
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: powercom_ups_power
+          title: UPS on battery
+          message: >-
+            Mains power to the UPS failed at {{ trigger.to_state.last_changed.astimezone().strftime('%H:%M') }}.
+            Battery {{ states('sensor.powercom_ups_battery_charge') }}%, load {{ states('sensor.powercom_ups_load') }}%.
+
+  - id: powercom_ups_mains_restored
+    alias: Powercom UPS mains restored
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: sensor.powercom_ups_power_source
+        from: battery
+        to: mains
+    conditions:
+      - condition: template
+        value_template: "{{ (now() - trigger.from_state.last_reported).total_seconds() < 120 }}"
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: powercom_ups_power
+          title: UPS back on mains
+          message: >-
+            Mains power returned at {{ trigger.to_state.last_changed.astimezone().strftime('%H:%M') }}
+            after {{ ((trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() / 60) | round(0, 'ceil') | int }} min on battery.
+            Battery {{ states('sensor.powercom_ups_battery_charge') }}%.
+
+  - id: powercom_ups_feed_problem
+    alias: Powercom UPS readings unavailable
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.powercom_feed_problem
+        to: "on"
+        for:
+          minutes: 10
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: powercom_ups_feed
+          title: UPS readings unavailable
+          message: >-
+            {%- set reason = state_attr('binary_sensor.powercom_feed_problem', 'reason') -%}
+            {%- if reason == 'ups_unreadable' -%}
+              The publisher is running but cannot read the UPS over USB.
+            {%- elif reason == 'stale' -%}
+              No update from the publisher, PC or network. The dashboard shows the last values received.
+            {%- else -%}
+              The UPS states are missing. Start the publisher, or wait for it to resend after a restart.
+            {%- endif %} This says nothing about mains power.

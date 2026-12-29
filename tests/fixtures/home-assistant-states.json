@@ -1,0 +1,173 @@
+{
+  "source": "Get-UpsMetrics.ps1 v0.3.0 ConvertTo-HomeAssistantStates with the default prefix. 'reading' replays tests/fixtures/0d9f-0004-diagnostics.json; 'unreadable' is what the loop sends after two failed UPS reads.",
+  "reading": {
+    "sensor.powercom_ups_battery_charge": {
+      "state": "100",
+      "attributes": {
+        "friendly_name": "Powercom UPS Battery charge",
+        "unit_of_measurement": "%",
+        "state_class": "measurement",
+        "device_class": "battery"
+      }
+    },
+    "sensor.powercom_ups_battery_runtime": {
+      "state": "800",
+      "attributes": {
+        "friendly_name": "Powercom UPS Battery runtime",
+        "unit_of_measurement": "s",
+        "state_class": "measurement",
+        "device_class": "duration"
+      }
+    },
+    "sensor.powercom_ups_battery_voltage": {
+      "state": "26.5",
+      "attributes": {
+        "friendly_name": "Powercom UPS Battery voltage",
+        "unit_of_measurement": "V",
+        "state_class": "measurement",
+        "device_class": "voltage"
+      }
+    },
+    "sensor.powercom_ups_input_voltage": {
+      "state": "224",
+      "attributes": {
+        "friendly_name": "Powercom UPS Input voltage",
+        "unit_of_measurement": "V",
+        "state_class": "measurement",
+        "device_class": "voltage"
+      }
+    },
+    "sensor.powercom_ups_input_frequency": {
+      "state": "50",
+      "attributes": {
+        "friendly_name": "Powercom UPS Input frequency",
+        "unit_of_measurement": "Hz",
+        "state_class": "measurement",
+        "device_class": "frequency"
+      }
+    },
+    "sensor.powercom_ups_output_voltage": {
+      "state": "224",
+      "attributes": {
+        "friendly_name": "Powercom UPS Output voltage",
+        "unit_of_measurement": "V",
+        "state_class": "measurement",
+        "device_class": "voltage"
+      }
+    },
+    "sensor.powercom_ups_load": {
+      "state": "11",
+      "attributes": {
+        "friendly_name": "Powercom UPS Load",
+        "unit_of_measurement": "%",
+        "state_class": "measurement",
+        "icon": "mdi:gauge"
+      }
+    },
+    "sensor.powercom_ups_power_source": {
+      "state": "mains",
+      "attributes": {
+        "friendly_name": "Powercom UPS Power source",
+        "device_class": "enum",
+        "options": [
+          "mains",
+          "battery"
+        ],
+        "icon": "mdi:power-plug",
+        "ups_status": "OL",
+        "flags": "00001000"
+      }
+    },
+    "sensor.powercom_ups_beeper": {
+      "state": "muted",
+      "attributes": {
+        "friendly_name": "Powercom UPS Beeper",
+        "icon": "mdi:volume-off"
+      }
+    }
+  },
+  "unreadable": {
+    "sensor.powercom_ups_battery_charge": {
+      "state": "unavailable",
+      "attributes": {
+        "friendly_name": "Powercom UPS Battery charge",
+        "unit_of_measurement": "%",
+        "state_class": "measurement",
+        "device_class": "battery"
+      }
+    },
+    "sensor.powercom_ups_battery_runtime": {
+      "state": "unavailable",
+      "attributes": {
+        "friendly_name": "Powercom UPS Battery runtime",
+        "unit_of_measurement": "s",
+        "state_class": "measurement",
+        "device_class": "duration"
+      }
+    },
+    "sensor.powercom_ups_battery_voltage": {
+      "state": "unavailable",
+      "attributes": {
+        "friendly_name": "Powercom UPS Battery voltage",
+        "unit_of_measurement": "V",
+        "state_class": "measurement",
+        "device_class": "voltage"
+      }
+    },
+    "sensor.powercom_ups_input_voltage": {
+      "state": "unavailable",
+      "attributes": {
+        "friendly_name": "Powercom UPS Input voltage",
+        "unit_of_measurement": "V",
+        "state_class": "measurement",
+        "device_class": "voltage"
+      }
+    },
+    "sensor.powercom_ups_input_frequency": {
+      "state": "unavailable",
+      "attributes": {
+        "friendly_name": "Powercom UPS Input frequency",
+        "unit_of_measurement": "Hz",
+        "state_class": "measurement",
+        "device_class": "frequency"
+      }
+    },
+    "sensor.powercom_ups_output_voltage": {
+      "state": "unavailable",
+      "attributes": {
+        "friendly_name": "Powercom UPS Output voltage",
+        "unit_of_measurement": "V",
+        "state_class": "measurement",
+        "device_class": "voltage"
+      }
+    },
+    "sensor.powercom_ups_load": {
+      "state": "unavailable",
+      "attributes": {
+        "friendly_name": "Powercom UPS Load",
+        "unit_of_measurement": "%",
+        "state_class": "measurement",
+        "icon": "mdi:gauge"
+      }
+    },
+    "sensor.powercom_ups_power_source": {
+      "state": "unavailable",
+      "attributes": {
+        "friendly_name": "Powercom UPS Power source",
+        "device_class": "enum",
+        "options": [
+          "mains",
+          "battery"
+        ],
+        "icon": "mdi:power-plug"
+      }
+    },
+    "sensor.powercom_ups_beeper": {
+      "state": "unavailable",
+      "attributes": {
+        "friendly_name": "Powercom UPS Beeper",
+        "icon": "mdi:volume-off"
+      }
+    }
+  }
+}

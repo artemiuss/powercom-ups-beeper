@@ -1,0 +1,68 @@
+type: vertical-stack
+cards:
+  - type: entities
+    title: Powercom UPS
+    show_header_toggle: false
+    entities:
+      - entity: sensor.powercom_ups_power_source
+        name: Power source
+      - entity: sensor.powercom_ups_battery_charge
+        name: Battery charge
+      - entity: sensor.powercom_ups_load
+        name: Load
+      - entity: sensor.powercom_ups_input_voltage
+        name: Input voltage
+        icon: mdi:transmission-tower
+      - entity: sensor.powercom_ups_output_voltage
+        name: Output voltage
+        icon: mdi:power-socket-eu
+      - entity: sensor.powercom_ups_input_frequency
+        name: Input frequency
+      - entity: sensor.powercom_ups_battery_voltage
+        name: Battery voltage
+        icon: mdi:car-battery
+      - entity: sensor.powercom_ups_beeper
+        name: Beeper
+  - type: markdown
+    content: |-
+      {%- set prefix = 'powercom_ups' -%}
+      {%- set stale_after = 120 -%}
+      {%- macro ago(seconds) -%}
+        {%- set s = [seconds | int, 0] | max -%}
+        {{- '%d s' | format(s) if s < 120 else ('%d min' | format(s // 60) if s < 7200 else '%d h %02d min' | format(s // 3600, s % 3600 // 60)) -}}
+      {%- endmacro -%}
+      {%- set ns = namespace(ids=[]) -%}
+      {%- for suffix in ['battery_charge', 'battery_runtime', 'battery_voltage', 'input_voltage',
+                         'input_frequency', 'output_voltage', 'load', 'power_source', 'beeper'] -%}
+        {%- set ns.ids = ns.ids + ['sensor.' ~ prefix ~ '_' ~ suffix] -%}
+      {%- endfor -%}
+      {%- set source = 'sensor.' ~ prefix ~ '_power_source' -%}
+      {%- set found = expand(ns.ids) -%}
+      {%- set age = (now() - (found | map(attribute='last_reported') | min)).total_seconds() if found else 0 -%}
+      {%- if found | count < ns.ids | count -%}
+        **No UPS readings** · {{ found | count }} of {{ ns.ids | count }} states present. Start the publisher, or wait for it to resend after a Home Assistant restart.
+      {%- elif age > stale_after -%}
+        **Readings frozen for {{ ago(age) }}** · The publisher, PC or network stopped. The values above are the last received.
+      {%- elif is_state(source, 'unavailable') -%}
+        **UPS not readable** · The publisher is running but cannot read the UPS over USB. Checked {{ ago(age) }} ago.
+      {%- else -%}
+        {%- set runtime = states('sensor.' ~ prefix ~ '_battery_runtime') | float(-1) -%}
+        **{{ 'On battery' if is_state(source, 'battery') else 'Live' }}** · Updated {{ ago(age) }} ago
+        {%- if runtime >= 0 %}
+
+      | Firmware runtime estimate | {{ '%d min' | format(runtime // 60) }} |
+      | :--- | ---: |
+
+      The UPS reports 8 s per 1% charge and ignores the load.
+        {%- endif -%}
+      {%- endif -%}
+      {%- set ns.others = [] -%}
+      {%- for s in states.sensor if s.entity_id != source and s.entity_id is match('sensor[.].*_power_source(_[0-9]+)?$')
+            and s.attributes.options is defined and s.attributes.options | list == ['mains', 'battery'] -%}
+        {%- set ns.others = ns.others + [s.entity_id] -%}
+      {%- endfor -%}
+      {%- set ns.others = ns.others + integration_entities('nut') | select('match', 'sensor\..*_(status|battery_charge)$') | list -%}
+      {%- if ns.others %}
+
+      **Possible duplicate UPS sensors** · {{ ns.others | join(', ') }}. Keep one source per UPS.
+      {%- endif %}

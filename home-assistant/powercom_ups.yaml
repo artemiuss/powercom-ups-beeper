@@ -1,0 +1,42 @@
+# Feed status for the nine states that Get-UpsMetrics.ps1 (v0.3.0 or later) sends to Home Assistant.
+# Optional package. It adds two entities and never copies a reading:
+#   sensor.powercom_feed_status         ok, ups_unreadable, stale or missing
+#   binary_sensor.powercom_feed_problem on unless the status is ok
+# Set prefix to the publisher's entityPrefix. Keep stale_after at least
+# 3 x IntervalSeconds + 30. The status is checked again every minute.
+template:
+  - variables:
+      prefix: powercom_ups
+      stale_after: 120
+    sensor:
+      - name: Powercom UPS feed
+        unique_id: powercom_feed_status
+        default_entity_id: sensor.powercom_feed_status
+        icon: mdi:lan-connect
+        state: >-
+          {%- set ns = namespace(ids=[]) -%}
+          {%- for suffix in ['battery_charge', 'battery_runtime', 'battery_voltage', 'input_voltage',
+                             'input_frequency', 'output_voltage', 'load', 'power_source', 'beeper'] -%}
+            {%- set ns.ids = ns.ids + ['sensor.' ~ prefix ~ '_' ~ suffix] -%}
+          {%- endfor -%}
+          {%- set found = expand(ns.ids) -%}
+          {%- if found | count < ns.ids | count -%}
+            missing
+          {%- elif (now() - (found | map(attribute='last_reported') | min)).total_seconds() > stale_after -%}
+            stale
+          {%- elif is_state('sensor.' ~ prefix ~ '_power_source', 'unavailable') -%}
+            ups_unreadable
+          {%- else -%}
+            ok
+          {%- endif -%}
+        attributes:
+          prefix: "{{ prefix }}"
+          stale_after: "{{ stale_after }}"
+    binary_sensor:
+      - name: Powercom UPS feed problem
+        unique_id: powercom_feed_problem
+        default_entity_id: binary_sensor.powercom_feed_problem
+        device_class: problem
+        state: "{{ not is_state('sensor.powercom_feed_status', 'ok') }}"
+        attributes:
+          reason: "{{ states('sensor.powercom_feed_status') }}"
