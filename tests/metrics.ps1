@@ -250,6 +250,9 @@ if (Test-Path -LiteralPath $cscript) {
   }
   & $cscript //nologo (Join-Path $root 'Get-UpsMetrics.vbs') -IntervalSeconds | Out-Null
   Assert ($LASTEXITCODE -eq 2) 'a missing number is refused'
+  # GitHub Actions propagates the most recent native exit code. All three
+  # rejected launches returned the expected 2, so consume that result here.
+  $global:LASTEXITCODE = 0
 }
 
 # Scheduled tasks, with the ScheduledTasks cmdlets replaced by recorders. Refuses to run if any real cmdlet is still visible.
