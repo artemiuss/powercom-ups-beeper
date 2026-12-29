@@ -95,7 +95,10 @@ Assert ($null -eq $hidOnly.BatteryVoltage -and $hidOnly.Beeper -eq 'raw(3)' -and
 # Other 0D9F:0004 firmware reports 2 while muted (NUT issue #3903); never call that enabled without replies.
 $binary = @($diag.Fields | ForEach-Object { $c = $_.PSObject.Copy(); if ($c.Path -like '*AudibleAlarmControl') { $c.Value = 2 }; $c })
 Assert ((ConvertTo-UpsMetrics -Fields $binary -Frames @() -ProductId '0004').Beeper -eq 'raw(2)') 'alarm values need the Megatec family'
-Assert ((ConvertTo-UpsMetrics -Fields $binary -Frames $diag.TextFrames -ProductId '0004').Beeper -eq 'enabled') 'alarm values with replies'
+Assert ((ConvertTo-UpsMetrics -Fields $binary -Frames $diag.TextFrames -ProductId '0004').Beeper -eq 'raw(2)') 'alarm value must agree with the beeper bit'
+# Captured together on the real unit: AudibleAlarmControl 2 and a DQ1 reply with the beeper bit set.
+Assert ((ConvertTo-UpsMetrics -Fields $binary -Frames @($buffers['beeper-on']) -ProductId '0004').Beeper -eq 'enabled') 'enabled alarm'
+Assert ((ConvertTo-UpsMetrics -Fields $diag.Fields -Frames @($buffers['beeper-on']) -ProductId '0004').Beeper -eq 'raw(3)') 'disagreeing values stay raw'
 $onlyRating = @($diag.TextFrames | Where-Object { $_.Kind -eq 'rating' })
 Assert ((ConvertTo-UpsMetrics -Fields $diag.Fields -Frames $onlyRating -ProductId '0004').BatteryVoltage -eq 26.5) 'any valid reply identifies the family'
 # Replies alone.
@@ -180,6 +183,24 @@ try {
   Assert ((Get-Content -LiteralPath $tokenFile -Raw) -notmatch 'test-token') 'token is stored encrypted'
   Assert ((Read-HomeAssistantToken $tokenFile) -eq 'test-token-123') 'token round trip'
 } finally { Remove-Item -LiteralPath $tokenFile -Force -ErrorAction SilentlyContinue }
+
+# -SaveToken stores the prompted token with DPAPI, with Read-Host replaced by a fake prompt.
+$tokenDir = Join-Path $env:TEMP ('ups-token-' + [guid]::NewGuid())
+$fakePrompt = @{ token = 'saved-token-456' }
+function Read-Host { param([switch]$AsSecureString, $Prompt) if ($fakePrompt.token) { ConvertTo-SecureString $fakePrompt.token -AsPlainText -Force } else { New-Object Security.SecureString } }
+try {
+  $saved = Join-Path $tokenDir 'homeassistant.token'
+  $null = & $metricsScript -SaveToken -TokenPath $saved
+  Assert ((Get-Content -LiteralPath $saved -Raw) -notmatch 'saved-token') 'saved token is encrypted'
+  Assert ((Read-HomeAssistantToken $saved) -eq 'saved-token-456') 'saved token round trip'
+  $fakePrompt.token = ''
+  $refused = $false
+  try { $null = & $metricsScript -SaveToken -TokenPath (Join-Path $tokenDir 'empty.token') } catch { $refused = $true }
+  Assert ($refused -and -not (Test-Path -LiteralPath (Join-Path $tokenDir 'empty.token'))) 'an empty token is refused'
+} finally {
+  Remove-Item function:Read-Host
+  Remove-Item -LiteralPath $tokenDir -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 # REST calls, with Invoke-RestMethod replaced by a recorder (found through dynamic scoping).
 $recorder = @{ calls = New-Object Collections.ArrayList; failAfter = -1 }

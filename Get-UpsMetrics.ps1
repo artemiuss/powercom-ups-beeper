@@ -408,9 +408,9 @@ function ConvertFrom-UpsTextFrame([string]$Frame) {
 }
 
 # Combines HID values with decoded replies. Replies are used only for 0D9F:0004. The battery
-# voltage encoding and the alarm values were verified on a unit that also sends Megatec replies;
-# other firmware with the same ID uses different alarm values (NUT issue #3903), so both are
-# decoded only when at least one valid reply was read.
+# voltage encoding was verified on a unit that sends Megatec replies, so it is decoded only after
+# a valid reply. Another unit with the same ID reports 1 normal and 2 muted (NUT issue #3903),
+# so alarm values are named only when they agree with the beeper bit of a valid reply.
 function ConvertTo-UpsMetrics {
   param([object[]]$Fields, [object[]]$Frames, [string]$ProductId = '0004')
   $known = $ProductId -eq '0004'
@@ -464,7 +464,9 @@ function ConvertTo-UpsMetrics {
   $beeper = 'unknown'
   if ($null -ne $alarm) {
     $beeper = "raw($alarm)"
-    if ($megatec) { $beeper = switch ($alarm) { 2 { 'enabled' } 3 { 'muted' } default { "unknown($alarm)" } } }
+    $bit = if ($reply) { $reply.Flags[7] }
+    if ($alarm -eq 2 -and $bit -eq '1') { $beeper = 'enabled' }
+    if ($alarm -eq 3 -and $bit -eq '0') { $beeper = 'muted' }
   }
 
   [pscustomobject][ordered]@{
