@@ -91,7 +91,13 @@ Assert (@($diag.Fields | Where-Object { $_.Path -match 'Serial|Date|Name' -or $_
 
 # HID values alone: the battery voltage still decodes from report 0x1A (1A 05 = 26.5 V).
 $hidOnly = ConvertTo-UpsMetrics -Fields $diag.Fields -Frames @() -ProductId '0004'
-Assert ($hidOnly.BatteryVoltage -eq 26.5 -and $hidOnly.Power -eq 'mains' -and $hidOnly.Flags -eq '?' -and $null -eq $hidOnly.Temperature) 'metrics without replies'
+Assert ($null -eq $hidOnly.BatteryVoltage -and $hidOnly.Beeper -eq 'raw(3)' -and $hidOnly.Power -eq 'mains' -and $hidOnly.Flags -eq '?' -and $null -eq $hidOnly.Temperature) 'without replies the firmware family is unknown'
+# Other 0D9F:0004 firmware reports 2 while muted (NUT issue #3903); never call that enabled without replies.
+$binary = @($diag.Fields | ForEach-Object { $c = $_.PSObject.Copy(); if ($c.Path -like '*AudibleAlarmControl') { $c.Value = 2 }; $c })
+Assert ((ConvertTo-UpsMetrics -Fields $binary -Frames @() -ProductId '0004').Beeper -eq 'raw(2)') 'alarm values need the Megatec family'
+Assert ((ConvertTo-UpsMetrics -Fields $binary -Frames $diag.TextFrames -ProductId '0004').Beeper -eq 'enabled') 'alarm values with replies'
+$onlyRating = @($diag.TextFrames | Where-Object { $_.Kind -eq 'rating' })
+Assert ((ConvertTo-UpsMetrics -Fields $diag.Fields -Frames $onlyRating -ProductId '0004').BatteryVoltage -eq 26.5) 'any valid reply identifies the family'
 # Replies alone.
 $repliesOnly = ConvertTo-UpsMetrics -Fields @() -Frames $diag.TextFrames -ProductId '0004'
 Assert ($repliesOnly.Power -eq 'mains' -and $repliesOnly.InputVoltage -eq 224 -and $repliesOnly.BatteryCharge -eq 100 -and $repliesOnly.BatteryVoltage -eq 26.5) 'metrics without HID values'
@@ -115,7 +121,7 @@ $frames = @($diag.TextFrames | ForEach-Object { $c = $_.PSObject.Copy(); if ($c.
 $ob = ConvertTo-UpsMetrics -Fields $outage -Frames $frames -ProductId '0004'
 Assert ($ob.Power -eq 'battery' -and $ob.Status -eq 'OB LB DISCHRG' -and $ob.BatteryVoltage -eq 24.7) 'synthetic outage'
 $bad = @($diag.Fields | ForEach-Object { $c = $_.PSObject.Copy(); if ($c.Path -eq 'UPS.Battery.Voltage') { $c.Value = 0x0A1A }; $c })
-Assert ($null -eq (ConvertTo-UpsMetrics -Fields $bad -Frames @() -ProductId '0004').BatteryVoltage) 'battery voltage bytes outside volts.tenths are ignored'
+Assert ($null -eq (ConvertTo-UpsMetrics -Fields $bad -Frames $onlyRating -ProductId '0004').BatteryVoltage) 'battery voltage bytes outside volts.tenths are ignored'
 
 # Home Assistant states.
 & {

@@ -407,8 +407,10 @@ function ConvertFrom-UpsTextFrame([string]$Frame) {
   return $null
 }
 
-# Combines HID values with decoded replies. Replies, the battery voltage encoding and alarm
-# values are used only for 0D9F:0004, where they were verified.
+# Combines HID values with decoded replies. Replies are used only for 0D9F:0004. The battery
+# voltage encoding and the alarm values were verified on a unit that also sends Megatec replies;
+# other firmware with the same ID uses different alarm values (NUT issue #3903), so both are
+# decoded only when at least one valid reply was read.
 function ConvertTo-UpsMetrics {
   param([object[]]$Fields, [object[]]$Frames, [string]$ProductId = '0004')
   $known = $ProductId -eq '0004'
@@ -424,6 +426,9 @@ function ConvertTo-UpsMetrics {
     $q1 = @($Frames | Where-Object { $_.Kind -eq 'status' }) | Select-Object -Last 1
     $dq1 = @($Frames | Where-Object { $_.Kind -eq 'dq1' }) | Select-Object -Last 1
     $rating = @($Frames | Where-Object { $_.Kind -eq 'rating' }) | Select-Object -Last 1
+  }
+  $megatec = [bool]($q1 -or $dq1 -or $rating)
+  if ($megatec) {
     # UPS.Battery.Voltage holds whole volts in the low byte and tenths in the high byte (1A 05 = 26.5 V).
     $raw = @($Fields | Where-Object { $_.Type -eq 'Feature' -and $_.Path -eq 'UPS.Battery.Voltage' -and $null -ne $_.Value }) | Select-Object -First 1
     if ($raw -and (($raw.Value -shr 8) -band 0xFF) -le 9 -and ($raw.Value -shr 16) -eq 0) { $batteryVolts = ($raw.Value -band 0xFF) + (($raw.Value -shr 8) -band 0xFF) / 10 }
@@ -459,7 +464,7 @@ function ConvertTo-UpsMetrics {
   $beeper = 'unknown'
   if ($null -ne $alarm) {
     $beeper = "raw($alarm)"
-    if ($known) { $beeper = switch ($alarm) { 2 { 'enabled' } 3 { 'muted' } default { "unknown($alarm)" } } }
+    if ($megatec) { $beeper = switch ($alarm) { 2 { 'enabled' } 3 { 'muted' } default { "unknown($alarm)" } } }
   }
 
   [pscustomobject][ordered]@{
