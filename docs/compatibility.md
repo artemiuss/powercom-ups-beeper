@@ -26,7 +26,7 @@ The scripts ignore these fields:
 - DelayBeforeStartup (`0x10`, `0x1B`, `0x24`) holds the ASCII bytes `8815`.
 - Battery.ConfigVoltage (`0x19`) repeats the 230 V mains rating.
 - PowerSummary.Voltage (`0x12`) holds the mains voltage.
-- Reports `0xA7`–`0xAD` hold unrelated bytes.
+- Reports `0xA7`–`0xAE` hold no readable values. On another unit, `0xAD` is part of a vendor command channel. See below.
 
 ### Replies in feature reports 0xA0–0xA6
 
@@ -44,10 +44,10 @@ Flags from left to right mean utility failure, low battery, voltage regulation, 
 
 ## Two firmware families share 0D9F:0004
 
-- **Megatec replies**, like the tested unit. NUT issue [#2766](https://github.com/networkupstools/nut/issues/2766) shows an RPT-800AP returning Battery.Voltage bytes `0d 07`, which is 13.7 V in the same encoding.
-- **Binary reports**, such as the BNT-600AP in NUT issue [#3045](https://github.com/networkupstools/nut/issues/3045). In NUT issue [#3903](https://github.com/networkupstools/nut/issues/3903), AudibleAlarmControl on a 0D9F:0004 unit is a read-only status where 1 means normal and 2 means muted.
+- **Megatec text**, like the tested unit. Reports `0xA0`–`0xA6` repeat the UPS replies without any request. NUT issue [#2766](https://github.com/networkupstools/nut/issues/2766) shows an RPT-800AP returning Battery.Voltage bytes `0d 07`, which is 13.7 V in the same encoding.
+- **Binary data.** A BNT-600AP in NUT issue [#3045](https://github.com/networkupstools/nut/issues/3045) returns binary bytes in `0xA0`–`0xA2`. On an IMD-1025AP in NUT issue [#3903](https://github.com/networkupstools/nut/issues/3903), reports `0xAD` and `0xA0`–`0xA4` form a vendor command channel. Software writes a command and reads a 16-byte binary status frame back. AudibleAlarmControl there is a read-only status where 1 means normal and 2 means muted.
 
-`Get-UpsMetrics.ps1` therefore shows alarm states and the battery voltage only after it has read at least one valid reply. Otherwise it shows the raw alarm value. `Mute-UpsBeeper.ps1` has no such check yet. On the unit in issue #3903 it would read 2, which means muted there, as enabled and keep writing to a report that ignores writes. Confirm the family with `.\Get-UpsMetrics.ps1 -Diagnostics` before using any write mode.
+`Get-UpsMetrics.ps1` never writes, so it never sends such commands. It decodes the battery voltage only after a valid reply. It names the alarm state only when the HID value agrees with the beeper bit of that reply, and shows the raw value otherwise. `Mute-UpsBeeper.ps1` has no such check yet. On the unit in issue #3903 it would read 2, which means muted there, as enabled and keep writing to a report that ignores writes. Run `.\Get-UpsMetrics.ps1` on another unit first. If `Beeper` shows a raw value, don't use the write modes.
 
 ## Powercom USB IDs in other projects
 

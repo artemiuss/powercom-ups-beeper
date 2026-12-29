@@ -3,7 +3,7 @@
 ## v0.3.0
 
 - Read battery charge, estimated runtime, battery voltage, power source, input and output voltage, input frequency, load and alarm state with `.\Get-UpsMetrics.ps1`. The telemetry reader opens the device read-only.
-- Add `-Diagnostics` for a local HID dump and [compatibility notes](https://github.com/artemiuss/powercom-ups-beeper/blob/v0.3.0/docs/compatibility.md) on Powercom USB IDs from NUT and upower. Battery voltage and alarm state are decoded only after the UPS sends a valid Powercom reply, because other firmware with ID 0004 uses different alarm values.
+- Add `-Diagnostics` for a local HID dump and [compatibility notes](https://github.com/artemiuss/powercom-ups-beeper/blob/v0.3.0/docs/compatibility.md) on Powercom USB IDs from NUT and upower. Battery voltage is decoded only after a valid Powercom reply, and the alarm state only when it agrees with that reply's beeper flag, because another unit with ID 0004 uses different alarm values.
 - Replay a captured Powercom 0D9F:0004 sample with `.\Get-UpsMetrics.ps1 -Sample -Preview`. Keep the `tests\fixtures` folder when extracting the ZIP.
 - Optionally send nine states to Home Assistant. The publisher uses a separate sign-in task, Windows user token storage and retries after connection errors.
 - Add offline tests for captured reports, a synthetic outage, missing readings, mocked REST calls and scheduled task management. Live Home Assistant publishing and a physical outage remain unverified.
