@@ -1,0 +1,417 @@
+{
+  "UsbId": "0D9F:0004",
+  "Fields": [
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.iDeviceChemistry",
+      "Value": 4,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.Rechargeable",
+      "Value": 1,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.CapacityMode",
+      "Value": 2,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.DesignCapacity",
+      "Value": 100,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.FullChargeCapacity",
+      "Value": 100,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.RemainingCapacity",
+      "Value": 100,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.WarningCapacityLimit",
+      "Value": 30,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.RemainingCapacityLimit",
+      "Value": 73,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.RunTimeToEmpty",
+      "Value": 800,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.ConfigVoltage",
+      "Value": 230,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.Voltage",
+      "Value": 224,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.Temperature",
+      "Value": 35,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.AudibleAlarmControl",
+      "Value": 3,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Battery.Test",
+      "Value": 1,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Battery.Initialized",
+      "Value": 13,
+      "Valid": false
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Battery.RemainingCapacity",
+      "Value": 100,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Battery.ConfigVoltage",
+      "Value": 230,
+      "Valid": false
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Battery.Voltage",
+      "Value": 1306,
+      "Valid": false
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Battery.Temperature",
+      "Value": 35,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Input.ConfigVoltage",
+      "Value": 230,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Input.Voltage",
+      "Value": 224,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Input.Voltage",
+      "Value": 224,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Input.Frequency",
+      "Value": 50,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Output.ConfigCurrent",
+      "Value": 9,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Output.PercentLoad",
+      "Value": 11,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Output.ConfigVoltage",
+      "Value": 230,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Output.Voltage",
+      "Value": 224,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Output.ConfigFrequency",
+      "Value": 50,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.Output.Frequency",
+      "Value": 50,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.AudibleAlarmControl",
+      "Value": 3,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.ShutdownImminent",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.Charging",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.Discharging",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.ACPresent",
+      "Value": 1,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.BatteryPresent",
+      "Value": 1,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.BelowRemainingCapacityLimit",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.RemainingTimeLimitExpired",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.NeedReplacement",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.VoltageNotRegulated",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.ShutdownRequested",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.ShutdownImminent",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.CommunicationLost",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.Overload",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PowerSummary.PresentStatus.ff860080",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.Charging",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.Discharging",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.ACPresent",
+      "Value": 1,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.BatteryPresent",
+      "Value": 1,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.BelowRemainingCapacityLimit",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.RemainingTimeLimitExpired",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.NeedReplacement",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.VoltageNotRegulated",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.ShutdownRequested",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.ShutdownImminent",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.CommunicationLost",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.Overload",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.Boost",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.Buck",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.Tested",
+      "Value": 0,
+      "Valid": true
+    },
+    {
+      "Type": "Feature",
+      "Path": "UPS.PresentStatus.ff860080",
+      "Value": 0,
+      "Valid": true
+    }
+  ],
+  "TextFrames": [
+    {
+      "Kind": "dq1",
+      "InputVoltage": 224,
+      "InputFaultVoltage": 224,
+      "OutputVoltage": 224,
+      "Load": 14,
+      "InputFrequency": 50,
+      "BatteryLevel": 100,
+      "Temperature": 50,
+      "Flags": "00001000"
+    },
+    {
+      "Kind": "status",
+      "InputVoltage": 224,
+      "InputFaultVoltage": 224,
+      "OutputVoltage": 224,
+      "Load": 15,
+      "InputFrequency": 50,
+      "BatteryVoltage": 26.5,
+      "Temperature": 35,
+      "Flags": "00001000"
+    },
+    {
+      "Kind": "rating",
+      "Voltage": 230,
+      "Current": 9,
+      "BatteryVoltage": 24,
+      "Frequency": 50
+    }
+  ],
+  "Metrics": {
+    "Device": "Powercom USB HID",
+    "UsbId": "0D9F:0004",
+    "Power": "mains",
+    "Status": "OL",
+    "BatteryCharge": 100,
+    "BatteryRuntime": 800,
+    "BatteryVoltage": 26.5,
+    "InputVoltage": 224,
+    "InputFrequency": 50,
+    "OutputVoltage": 224,
+    "OutputFrequency": 50,
+    "Load": 11,
+    "Temperature": 35,
+    "Beeper": "muted",
+    "Flags": "00001000",
+    "NominalVoltage": 230,
+    "NominalCurrent": 9,
+    "NominalFrequency": 50,
+    "NominalBatteryVoltage": 24
+  }
+}

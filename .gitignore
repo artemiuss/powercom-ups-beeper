@@ -8,3 +8,6 @@
 *.7z
 .env
 *.log.1
+*.token
+*.local.txt
+*.diagnostics.json

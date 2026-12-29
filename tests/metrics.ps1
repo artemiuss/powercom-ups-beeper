@@ -1,0 +1,263 @@
+# Offline checks for Get-UpsMetrics.ps1, the metrics launcher and Set-WatchTask.ps1.
+# Uses reports captured from a real 0D9F:0004 unit (tests\fixtures). Never opens a device.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$fixtures = Join-Path $PSScriptRoot 'fixtures'
+$metricsScript = Join-Path $root 'Get-UpsMetrics.ps1'
+$errors = $null
+$tree = [Management.Automation.Language.Parser]::ParseFile($metricsScript, [ref]$null, [ref]$errors)
+if ($errors) { throw $errors[0] }
+function Assert($Condition, [string]$Message) { if (-not $Condition) { throw "Check failed: $Message" } }
+
+# The telemetry code stays read-only: no write or set API, and a GENERIC_READ handle.
+$code = $tree.Find({ param($n) $n -is [Management.Automation.Language.StringConstantExpressionAst] -and $n.Value.Contains('class PcmUpsTelemetry') }, $true).Value
+foreach ($forbidden in 'SetFeature', 'SetOutputReport', 'WriteFile', 'HidP_Set', 'DeviceIoControl', '0xC0000000', '0x40000000') {
+  Assert (-not $code.Contains($forbidden)) "telemetry code must not contain $forbidden"
+}
+Assert ($code.Contains('GenericRead = 0x80000000')) 'the device must be opened with GENERIC_READ'
+if (-not ('PcmUpsTelemetry' -as [type])) { Add-Type -TypeDefinition $code }
+
+foreach ($name in 'Get-HidUsageName', 'Get-HidFieldPath', 'ConvertTo-HidFieldInfo', 'Get-UpsTextFrame', 'ConvertFrom-UpsTextFrame',
+                  'ConvertTo-UpsMetrics', 'ConvertTo-HomeAssistantStates', 'Get-HomeAssistantSettings', 'Read-HomeAssistantToken', 'Send-HomeAssistantStates') {
+  $f = $tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+  . ([scriptblock]::Create($f.Extent.Text))
+}
+
+# Usage names and NUT-style paths.
+Assert ((Get-HidUsageName 0x84 0x5A) -eq 'AudibleAlarmControl') 'usage name'
+Assert ((Get-HidUsageName 0xFF86 0x80) -eq 'ff860080') 'unknown usages are shown as hex'
+$field = [pscustomobject]@{ Collection = @([long]0x840004, [long]0x840024); UsagePage = 0x85; Usage = 0x66 }
+Assert ((Get-HidFieldPath $field) -eq 'UPS.PowerSummary.RemainingCapacity') 'usage path'
+
+# Value validation: declared logical range and no declared units.
+$raw = { param($v, $min, $max, $units) [pscustomobject]@{ Type = 'Feature'; ReportId = 1; Collection = @([long]0x840004); UsagePage = 0x84; Usage = 0x56
+  Value = $v; Bytes = $null; LogicalMin = $min; LogicalMax = $max; BitSize = 32; ReportCount = 1; Units = $units; UnitExponent = 0; IsButton = $false; IsConstant = $false; Error = $null } }
+Assert ((ConvertTo-HidFieldInfo (& $raw 892418104 0 99999 0)).Valid -eq $false) 'ASCII bytes in DelayBeforeStartup are rejected'
+Assert ((ConvertTo-HidFieldInfo (& $raw 60 0 99999 0)).Valid) 'in-range value accepted'
+Assert ((ConvertTo-HidFieldInfo (& $raw 60 0 99999 0x1001)).Valid -eq $false) 'values with declared units are not interpreted'
+Assert ((ConvertTo-HidFieldInfo (& $raw $null 0 99999 0)).Valid -eq $false) 'unread value rejected'
+
+# Reply buffers captured from the unit, decoded under a decimal-comma culture.
+$hexToBytes = { param($hex) [byte[]]@(for ($i = 0; $i -lt $hex.Length; $i += 2) { [Convert]::ToByte($hex.Substring($i, 2), 16) }) }
+$buffers = @{}
+& {
+  $saved = [Threading.Thread]::CurrentThread.CurrentCulture
+  [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('uk-UA')
+  try {
+    Assert ((1.5).ToString() -eq '1,5') 'culture switch for the parsing checks'
+    foreach ($line in Get-Content (Join-Path $fixtures '0d9f-0004-reply-buffers.txt')) {
+      if ($line -match '^\s*(#|$)') { continue }
+      $kind, $hex, $label = -split ($line -replace '#.*$', '')
+      $frame = Get-UpsTextFrame (& $hexToBytes $hex)
+      $parsed = if ($frame) { ConvertFrom-UpsTextFrame $frame }
+      $got = if ($parsed) { $parsed.Kind } else { 'none' }
+      Assert ($got -eq $kind) "reply buffer '$label' decoded as $got, expected $kind"
+      $buffers[$label] = $parsed
+    }
+    $q1 = $buffers['status']
+    Assert ($q1.InputVoltage -eq 218 -and $q1.OutputVoltage -eq 218 -and $q1.Load -eq 10 -and $q1.InputFrequency -eq 50) 'Q1 line values'
+    Assert ($q1.BatteryVoltage -eq 26.5 -and $q1.Temperature -eq 35 -and $q1.Flags -eq '00001000') 'Q1 battery voltage, temperature and flags'
+    Assert ($buffers['dq1'].BatteryLevel -eq 100 -and $buffers['dq1'].Temperature -eq 50) 'DQ1 battery level'
+    $f = $buffers['rating']
+    Assert ($f.Voltage -eq 230 -and $f.Current -eq 9 -and $f.BatteryVoltage -eq 24 -and $f.Frequency -eq 50) 'F rating values'
+    Assert ($buffers['beeper-on'].Flags -eq '00001001') 'beeper bit in DQ1'
+  } finally { [Threading.Thread]::CurrentThread.CurrentCulture = $saved }
+}
+Assert ($null -eq (Get-UpsTextFrame ([byte[]]@(1, 2, 3)))) 'short block rejected'
+Assert ($null -eq (ConvertFrom-UpsTextFrame "(218.0 218.0 218.0 010 50.0 26.5 35.0 0000100`r")) 'malformed reply rejected'
+
+# Metrics from selected, anonymized fields of the real diagnostics dump.
+$diag = Get-Content (Join-Path $fixtures '0d9f-0004-diagnostics.json') -Raw | ConvertFrom-Json
+$m = ConvertTo-UpsMetrics -Fields $diag.Fields -Frames $diag.TextFrames -ProductId '0004'
+foreach ($p in $diag.Metrics.PSObject.Properties) {
+  Assert ("$($m.($p.Name))" -eq "$($p.Value)") "metric $($p.Name) is $($m.($p.Name)), the live run gave $($p.Value)"
+}
+Assert ($m.Power -eq 'mains' -and $m.Status -eq 'OL' -and $m.Flags -eq '00001000') 'power state'
+Assert ($m.BatteryCharge -eq 100 -and $m.BatteryRuntime -eq 800 -and $m.BatteryVoltage -eq 26.5) 'battery values'
+Assert ($m.InputVoltage -eq 224 -and $m.OutputVoltage -eq 224 -and $m.InputFrequency -eq 50 -and $m.Load -eq 11) 'input and output values'
+Assert ($m.Beeper -eq 'muted' -and $m.Temperature -eq 35) 'beeper and temperature'
+Assert ($m.NominalVoltage -eq 230 -and $m.NominalCurrent -eq 9 -and $m.NominalFrequency -eq 50 -and $m.NominalBatteryVoltage -eq 24) 'ratings'
+
+# Public sample mode must not discover a device or read the publisher's configuration.
+function Get-PnpDevice { throw 'Unexpected device access' }
+$sample = & $metricsScript -Sample
+Assert ($sample.UsbId -eq '0D9F:0004' -and $sample.BatteryCharge -eq 100 -and $sample.Load -eq 11) 'offline sample'
+$sampleStates = @(& $metricsScript -Sample -Preview)
+Assert ($sampleStates.Count -eq 9 -and $sampleStates[0].EntityId -eq 'sensor.powercom_ups_battery_charge' -and $sampleStates[0].Unit -eq '%') 'offline preview'
+$refused = $false
+try { & $metricsScript -Sample -HomeAssistant } catch [Management.Automation.ParameterBindingException] { $refused = $true }
+Assert $refused 'sample data cannot be published'
+Assert (@($diag.Fields | Where-Object { $_.Path -match 'Serial|Date|Name' -or $_.Bytes }).Count -eq 0) 'fixture omits identity fields and raw bytes'
+
+# HID values alone: the battery voltage still decodes from report 0x1A (1A 05 = 26.5 V).
+$hidOnly = ConvertTo-UpsMetrics -Fields $diag.Fields -Frames @() -ProductId '0004'
+Assert ($hidOnly.BatteryVoltage -eq 26.5 -and $hidOnly.Power -eq 'mains' -and $hidOnly.Flags -eq '?' -and $null -eq $hidOnly.Temperature) 'metrics without replies'
+# Replies alone.
+$repliesOnly = ConvertTo-UpsMetrics -Fields @() -Frames $diag.TextFrames -ProductId '0004'
+Assert ($repliesOnly.Power -eq 'mains' -and $repliesOnly.InputVoltage -eq 224 -and $repliesOnly.BatteryCharge -eq 100 -and $repliesOnly.BatteryVoltage -eq 26.5) 'metrics without HID values'
+# A different product ID: no vendor decoding and no alarm semantics.
+$other = ConvertTo-UpsMetrics -Fields $diag.Fields -Frames $diag.TextFrames -ProductId '0005'
+Assert ($other.Beeper -eq 'raw(3)' -and $null -eq $other.BatteryVoltage -and $null -eq $other.Temperature -and $other.Flags -eq '?' -and $other.UsbId -eq '0D9F:0005') 'unverified product IDs'
+
+# Reject absolute capacities and out-of-range percentages.
+$absolute = @($diag.Fields | ForEach-Object { $c = $_.PSObject.Copy(); if ($c.Path -like '*.CapacityMode') { $c.Value = 1 }; $c })
+Assert ($null -eq (ConvertTo-UpsMetrics -Fields $absolute -Frames @() -ProductId '0005').BatteryCharge) 'absolute capacities are not percentages'
+$invalidCharge = [pscustomobject]@{ Kind = 'dq1'; Flags = '00001000'; BatteryLevel = 105 }
+Assert ($null -eq (ConvertTo-UpsMetrics -Fields @() -Frames @($invalidCharge)).BatteryCharge) 'impossible percentage'
+# Synthetic outage (no on-battery capture exists): ACPresent off, Discharging on, utility-fail and low-battery bits set.
+$outage = @($diag.Fields | ForEach-Object { $_.PSObject.Copy() })
+foreach ($f in $outage) {
+  if ($f.Path -like '*.PresentStatus.ACPresent') { $f.Value = 0 }
+  if ($f.Path -like '*.PresentStatus.Discharging') { $f.Value = 1 }
+  if ($f.Path -eq 'UPS.Battery.Voltage') { $f.Value = 0x0718 }
+}
+$frames = @($diag.TextFrames | ForEach-Object { $c = $_.PSObject.Copy(); if ($c.Flags) { $c.Flags = '11001000' }; $c })
+$ob = ConvertTo-UpsMetrics -Fields $outage -Frames $frames -ProductId '0004'
+Assert ($ob.Power -eq 'battery' -and $ob.Status -eq 'OB LB DISCHRG' -and $ob.BatteryVoltage -eq 24.7) 'synthetic outage'
+$bad = @($diag.Fields | ForEach-Object { $c = $_.PSObject.Copy(); if ($c.Path -eq 'UPS.Battery.Voltage') { $c.Value = 0x0A1A }; $c })
+Assert ($null -eq (ConvertTo-UpsMetrics -Fields $bad -Frames @() -ProductId '0004').BatteryVoltage) 'battery voltage bytes outside volts.tenths are ignored'
+
+# Home Assistant states.
+& {
+  $saved = [Threading.Thread]::CurrentThread.CurrentCulture
+  [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('uk-UA')
+  try {
+    $states = @(ConvertTo-HomeAssistantStates -Metrics $m -Prefix 'powercom_ups_test')
+    $byId = @{}; foreach ($s in $states) { $byId[$s.EntityId] = $s }
+    Assert ($states.Count -eq 9) "nine entities, got $($states.Count)"
+    Assert ($byId['sensor.powercom_ups_test_battery_voltage'].State -eq '26.5') 'invariant number format'
+    Assert ($byId['sensor.powercom_ups_test_battery_charge'].State -eq '100') 'charge state'
+    $a = $byId['sensor.powercom_ups_test_battery_charge'].Attributes
+    Assert ($a.unit_of_measurement -eq '%' -and $a.device_class -eq 'battery' -and $a.state_class -eq 'measurement') 'charge attributes'
+    $a = $byId['sensor.powercom_ups_test_battery_runtime'].Attributes
+    Assert ($a.unit_of_measurement -eq 's' -and $a.device_class -eq 'duration') 'runtime attributes'
+    $p = $byId['sensor.powercom_ups_test_power_source']
+    Assert ($p.State -eq 'mains' -and $p.Attributes.device_class -eq 'enum' -and $p.Attributes.ups_status -eq 'OL' -and $p.Attributes.flags -eq '00001000') 'power source'
+    Assert ($byId['sensor.powercom_ups_test_beeper'].State -eq 'muted') 'beeper state'
+    Assert (-not $byId.ContainsKey('sensor.powercom_ups_test_temperature')) 'temperature is not published'
+    $down = @(ConvertTo-HomeAssistantStates -Metrics $null -Prefix 'powercom_ups_test')
+    Assert ($down.Count -eq 9 -and @($down | Where-Object { $_.State -ne 'unavailable' }).Count -eq 0) 'unavailable states'
+    Assert (@(ConvertTo-HomeAssistantStates -Metrics $hidOnly).Count -eq 9) 'default prefix'
+    $partial = $m.PSObject.Copy(); $partial.BatteryVoltage = $null; $partial.Power = 'unknown'; $partial.Load = 0
+    $ps = @(ConvertTo-HomeAssistantStates -Metrics $partial)
+    Assert ($ps.Count -eq 9 -and ($ps | Where-Object { $_.EntityId -eq 'sensor.powercom_ups_power_source' }).State -eq 'unknown') 'unknown power'
+    Assert (($ps | Where-Object { $_.EntityId -eq 'sensor.powercom_ups_battery_voltage' }).State -eq 'unavailable') 'missing values expire'
+    Assert (($ps | Where-Object { $_.EntityId -eq 'sensor.powercom_ups_load' }).State -eq '0') 'zero is a measurement'
+  } finally { [Threading.Thread]::CurrentThread.CurrentCulture = $saved }
+}
+
+# Settings: CLI values win over Get-UpsMetrics.local.json; invalid values are refused.
+$config = Join-Path $env:TEMP ('ups-metrics-' + [guid]::NewGuid() + '.json')
+try {
+  Set-Content -LiteralPath $config -Value '{ "url": "http://ha.example:8123/", "entityPrefix": "my_ups" }'
+  $s = Get-HomeAssistantSettings $config '' ''
+  Assert ($s.Url -eq 'http://ha.example:8123' -and $s.EntityPrefix -eq 'my_ups') 'settings file'
+  $s = Get-HomeAssistantSettings $config 'https://10.0.0.5:8123' 'powercom_ups_test'
+  Assert ($s.Url -eq 'https://10.0.0.5:8123' -and $s.EntityPrefix -eq 'powercom_ups_test') 'parameters override the file'
+  Assert ((Get-HomeAssistantSettings '' 'http://ha:8123' '').EntityPrefix -eq 'powercom_ups') 'default prefix'
+  foreach ($case in @(@('', ''), @('http://ha:8123/api/states', ''), @('ftp://ha', ''), @('http://user:pw@ha:8123', ''), @('http://ha:8123', 'Bad-Prefix'), @('http://ha:8123', 'x.y'),
+                        @('http://ha:8123', 'bad__prefix'), @('http://ha:8123', 'bad_'), @('https://ha:99999', ''), @('https://ha\path', ''))) {
+    $refused = $false
+    try { $null = Get-HomeAssistantSettings '' $case[0] $case[1] }
+    catch {
+      Assert ($_.Exception.Message -notmatch 'user:pw') 'invalid URL must not echo credentials'
+      $refused = $true
+    }
+    Assert $refused "settings '$($case -join ' ')' must be refused"
+  }
+} finally { Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue }
+
+# Token file: DPAPI round trip for the current user.
+$tokenFile = Join-Path $env:TEMP ('ups-token-' + [guid]::NewGuid() + '.txt')
+try {
+  ConvertTo-SecureString 'test-token-123' -AsPlainText -Force | ConvertFrom-SecureString | Set-Content -LiteralPath $tokenFile
+  Assert ((Get-Content -LiteralPath $tokenFile -Raw) -notmatch 'test-token') 'token is stored encrypted'
+  Assert ((Read-HomeAssistantToken $tokenFile) -eq 'test-token-123') 'token round trip'
+} finally { Remove-Item -LiteralPath $tokenFile -Force -ErrorAction SilentlyContinue }
+
+# REST calls, with Invoke-RestMethod replaced by a recorder (found through dynamic scoping).
+$recorder = @{ calls = New-Object Collections.ArrayList; failAfter = -1 }
+function Invoke-RestMethod {
+  param($Method, $Uri, $Headers, $ContentType, $Body, $TimeoutSec, $MaximumRedirection, [switch]$UseBasicParsing)
+  Assert ($MaximumRedirection -eq 0) 'do not follow redirects'
+  if ($recorder.failAfter -ge 0 -and $recorder.calls.Count -ge $recorder.failAfter) { throw 'connection refused' }
+  $text = if ($Body) { [Text.Encoding]::UTF8.GetString($Body) }
+  $null = $recorder.calls.Add([pscustomobject]@{ Method = "$Method"; Uri = "$Uri"; Auth = $Headers.Authorization; ContentType = $ContentType; Body = $text; Timeout = $TimeoutSec })
+}
+$states = @(ConvertTo-HomeAssistantStates -Metrics $m -Prefix 'powercom_ups_test')
+Send-HomeAssistantStates 'http://ha.example:8123' 'tkn' $states
+$calls = $recorder.calls
+Assert ($calls.Count -eq $states.Count) 'one request per entity'
+$first = $calls[0]
+Assert ($first.Method -eq 'Post' -and $first.Uri -eq 'http://ha.example:8123/api/states/sensor.powercom_ups_test_battery_charge') 'POST /api/states/<entity_id>'
+Assert ($first.Auth -eq 'Bearer tkn' -and $first.ContentType -like 'application/json*' -and $first.Timeout -eq 5) 'request headers'
+$body = $first.Body | ConvertFrom-Json
+Assert ($body.state -eq '100' -and $body.attributes.unit_of_measurement -eq '%' -and $body.attributes.device_class -eq 'battery') 'request body'
+$source = ($calls | Where-Object { $_.Uri -like '*power_source' }).Body | ConvertFrom-Json
+Assert ($source.state -eq 'mains' -and @($source.attributes.options).Count -eq 2) 'enum options'
+$calls.Clear(); $recorder.failAfter = 1
+$failed = $false
+try { Send-HomeAssistantStates 'http://ha.example:8123' 'tkn' $states } catch { $failed = $true }
+Assert ($failed -and $calls.Count -eq 1) 'a failed request stops the cycle'
+$calls.Clear(); $recorder.failAfter = -1
+Send-HomeAssistantStates 'http://ha.example:8123' 'tkn' $states -Remove
+Assert (@($calls | Where-Object { $_.Method -ne 'Delete' }).Count -eq 0 -and $calls.Count -eq $states.Count) 'DELETE on removal'
+Remove-Item function:Invoke-RestMethod
+
+# Parameter rules are enforced before any device access.
+foreach ($case in @(@{ Preview = $true }, @{ IntervalSeconds = 30 }, @{ HomeAssistant = $true; RemoveStates = $true; IntervalSeconds = 30 }, @{ TokenPath = 'x' })) {
+  $refused = $false
+  try { $null = & $metricsScript @case } catch { $refused = $true }
+  Assert $refused "parameters $($case.Keys -join ', ') must be refused"
+}
+$conflict = $false
+try { & $metricsScript -SaveToken -ProductId '0005' } catch [Management.Automation.ParameterBindingException] { $conflict = $true }
+Assert $conflict '-SaveToken does not accept a product ID'
+
+# Launchers refuse unknown arguments without starting PowerShell.
+$cscript = Join-Path $env:SystemRoot 'System32\cscript.exe'
+if (Test-Path -LiteralPath $cscript) {
+  foreach ($vbs in 'Get-UpsMetrics.vbs', 'Mute-UpsBeeper.vbs') {
+    & $cscript //nologo (Join-Path $root $vbs) -Enable2 | Out-Null
+    Assert ($LASTEXITCODE -eq 2) "$vbs must refuse unknown arguments"
+  }
+  & $cscript //nologo (Join-Path $root 'Get-UpsMetrics.vbs') -IntervalSeconds | Out-Null
+  Assert ($LASTEXITCODE -eq 2) 'a missing number is refused'
+}
+
+# Scheduled tasks, with the ScheduledTasks cmdlets replaced by recorders. Refuses to run if any real cmdlet is still visible.
+$tasks = @{ registered = $null; unregistered = $null }
+function New-ScheduledTaskAction { param($Execute, $Argument) [pscustomobject]@{ Execute = $Execute; Arguments = $Argument } }
+function New-ScheduledTaskTrigger { 'trigger' }
+function New-ScheduledTaskSettingsSet { 'settings' }
+function Register-ScheduledTask { param($TaskName, $Action, $Trigger, $User, $Settings) $tasks.registered = [pscustomobject]@{ Name = $TaskName; Action = $Action } }
+function Get-ScheduledTask { param($TaskName, $TaskPath) [pscustomobject]@{ Actions = $tasks.registered.Action; State = 'Ready'; Name = $TaskName } }
+function Stop-ScheduledTask { param($InputObject) throw 'unexpected stop' }
+function Unregister-ScheduledTask { param($InputObject, [switch]$Confirm) $tasks.unregistered = $InputObject.Name }
+$mocked = 'New-ScheduledTaskAction', 'New-ScheduledTaskTrigger', 'New-ScheduledTaskSettingsSet', 'Register-ScheduledTask', 'Get-ScheduledTask', 'Stop-ScheduledTask', 'Unregister-ScheduledTask'
+foreach ($n in $mocked) { $c = Get-Command $n; if ($c.CommandType -ne 'Function' -or $c.ModuleName) { throw "Refusing to run task checks: $n is not replaced." } }
+$taskScript = Join-Path $root 'Set-WatchTask.ps1'
+& $taskScript -PollSeconds 15 -MaxLogMB 10
+$launcher = Join-Path $root 'Mute-UpsBeeper.vbs'
+Assert ($tasks.registered.Name -eq 'Powercom UPS beeper watch' -and $tasks.registered.Action.Arguments -eq "//B //Nologo `"$launcher`" -Watch -PollSeconds 15 -MaxLogMB 10") 'beeper task arguments are unchanged'
+& $taskScript -Remove
+Assert ($tasks.unregistered -eq 'Powercom UPS beeper watch') 'beeper task removal'
+& $taskScript -Metrics -IntervalSeconds 60 3>$null
+$launcher = Join-Path $root 'Get-UpsMetrics.vbs'
+Assert ($tasks.registered.Name -eq 'Powercom UPS metrics' -and $tasks.registered.Action.Arguments -eq "//B //Nologo `"$launcher`" -HomeAssistant -IntervalSeconds 60 -MaxLogMB 5") 'metrics task arguments'
+& $taskScript -Metrics -Remove
+Assert ($tasks.unregistered -eq 'Powercom UPS metrics') 'metrics task removal'
+$tasks.registered.Action.Execute = 'another-host.exe'
+$tasks.unregistered = $null
+$refused = $false
+try { & $taskScript -Metrics -Remove } catch { $refused = $true }
+Assert ($refused -and -not $tasks.unregistered) 'never unregister a task with another executable'
+$refused = $false
+try { & $taskScript -Metrics -PollSeconds 5 } catch { $refused = $true }
+Assert $refused '-PollSeconds is refused with -Metrics'
+$refused = $false
+try { & $taskScript -IntervalSeconds 60 } catch { $refused = $true }
+Assert $refused '-IntervalSeconds requires -Metrics'
+foreach ($n in $mocked) { Remove-Item "function:$n" }
+
+'Metrics checks passed'

@@ -26,7 +26,7 @@ foreach ($case in @{'2'='enabled'; '3'='muted'; '4'='unknown(4)'}.GetEnumerator(
 foreach ($case in @{'00001000'='mains'; '10001001'='battery'; '?'='unknown'; '1'='unknown'; '00002abc'='unknown'}.GetEnumerator()) {
     if ((Get-PowerSource $case.Key) -ne $case.Value) { throw "Wrong source for $($case.Key)" }
 }
-'Powercom checks passed'
+
 if ((Find-UpsPath -PidHex '0005') -notlike '*PID_0005#1#*') { throw 'Read-only PID selection failed' }
 $conflict = $false
 try { & $script -ProductId '0005' -Enable }
@@ -43,3 +43,6 @@ try {
 } finally {
     Remove-Item -LiteralPath $logFile,"$logFile.1" -Force -ErrorAction SilentlyContinue
 }
+
+& (Join-Path $PSScriptRoot 'metrics.ps1')
+'Powercom checks passed'
