@@ -2,7 +2,7 @@
 
 The optional Windows publisher sends nine sensor states with the [Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/). It reads the UPS and leaves the alarm setting alone. It sends one request per state. These are direct state updates, so restart or resume the publisher if the states disappear after a Home Assistant restart.
 
-The automated checks use captured data and mock requests. Test with a spare entity prefix first. Keep another way to monitor outages, since the last state can remain visible if the publisher or network stops.
+The automated checks use captured data and mock requests. Test with a spare entity prefix first. Keep another way to monitor outages. The last state stays visible if the publisher or network stops, so add the [feed status](#6-detect-stale-readings) before relying on the dashboard.
 
 ## 1. Preview the sensor list
 
@@ -60,11 +60,66 @@ To start at the next sign-in, first stop the foreground loop. Keep the project i
 .\Set-WatchTask.ps1 -Metrics -IntervalSeconds 30
 ```
 
-The `Powercom UPS metrics` task is separate from the alarm watcher. Always include `-Metrics` when managing this task.
+The `Powercom UPS metrics` task is separate from the alarm watcher. Always include `-Metrics` when managing this task. The loop takes a lock for the signed-in Windows session, whatever the prefix, so a second loop in the same session exits. If the task cannot start, for example without a token, the reason is in `Get-UpsMetrics.log`.
 
-## 5. Remove the publisher
+## 5. Add the dashboard card
 
-If you registered the metrics task, stop and remove it with `.\Set-WatchTask.ps1 -Metrics -Remove`. Stop any foreground loop as well. To delete only the nine states for the configured prefix, verify the destination and prefix again and run the following command **before** changing the configuration or revoking the token.
+![Home Assistant card with sample readings: mains power, 100% charge, 11% load, 224 V in and out, muted beeper and a 13 min firmware runtime estimate](images/home-assistant.png)
+
+*Sample readings replayed from the captured 0D9F:0004 fixture.*
+
+Open a dashboard, choose **Edit dashboard → Add card → Manual** and paste [`home-assistant/card.yaml`](../home-assistant/card.yaml). The card needs no helpers. With another prefix, replace every `powercom_ups` in the YAML.
+
+The text below the readings says whether they are current:
+
+| Text | Meaning |
+| --- | --- |
+| **Live** · Updated 20 s ago | All nine states arrived within `stale_after` seconds (default 120) |
+| **On battery** · Updated 20 s ago | As above, and the UPS runs on battery |
+| **UPS not readable** | The publisher still runs but sends `unavailable`, after two failed USB reads |
+| **Readings frozen for 7 min** | No update from the publisher, the PC or the network. The values above are the last received |
+| **No UPS readings** · 0 of 9 states present | Nothing was published since Home Assistant started, or the states were removed |
+
+![The same card when no update arrived for seven minutes](images/home-assistant-stale.png)
+
+The firmware runtime estimate is the device's own figure. The tested unit reports 8 s per 1% charge, so 100% always reads about 13 min whatever the load. Use it as a rough lower bound, not a forecast. Status checks run at least once a minute.
+
+## 6. Detect stale readings
+
+The states sent through the REST API have no `unique_id` and no device. Home Assistant keeps them unchanged when updates stop. Each identical cycle still refreshes `last_reported`, so the age of the oldest of the nine states shows whether the publisher is alive.
+
+For automations, add [`home-assistant/powercom_ups.yaml`](../home-assistant/powercom_ups.yaml) as a [package](https://www.home-assistant.io/docs/configuration/packages/), check the configuration and restart Home Assistant. It creates two entities and copies no reading:
+
+| Entity | State |
+| --- | --- |
+| `sensor.powercom_feed_status` | `ok`, `ups_unreadable`, `stale` or `missing` |
+| `binary_sensor.powercom_feed_problem` | `on` unless the status is `ok`, with the status in the `reason` attribute |
+
+Set `prefix` to your entity prefix. Keep `stale_after` at least three times `-IntervalSeconds` plus 30 s, because one failed UPS read skips a cycle. The default of 120 s suits a 30 s interval. After a Home Assistant restart the status is `missing` until the publisher's next successful request. Its retry delay grows after errors, so allow a few minutes.
+
+## 7. Keep one set of UPS entities
+
+The publisher owns exactly `sensor.<prefix>_` plus the nine suffixes in the first table. Repeated cycles and restarts update those same nine entities and never create `_2` copies.
+
+- Run one publisher per UPS, with one prefix. After a test with `powercom_ups_test`, run `-RemoveStates` with that prefix before switching to the default.
+- Don't create template or helper sensors that repeat a reading. Use the published entities in cards and automations. The package above only adds the two status entities.
+- If you add NUT, a future MQTT discovery version or another integration for the same UPS, stop the publisher and remove its states first. An integration entity that finds the ID taken gets a `_2` suffix.
+
+The card lists other sensors that look like the same UPS: a second `*_power_source` with the options `mains` and `battery`, including `_2` copies, and status or charge sensors of the NUT integration.
+
+## 8. Optional notifications
+
+[`home-assistant/powercom_ups_notifications.yaml`](../home-assistant/powercom_ups_notifications.yaml) is a package with three example automations. They create persistent notifications. Replace the action with your notify service after testing.
+
+- **UPS on battery** fires on a change from `mains` to `battery`.
+- **UPS back on mains** fires on a change from `battery` to `mains` and gives the time on battery.
+- **UPS readings unavailable** fires after the feed problem has been on for 10 minutes. It needs the status package and says that it tells nothing about mains power.
+
+The power alerts need a previous reading under 120 s old. A silent publisher, an unreadable UPS (`unavailable`), a restart of Home Assistant or a publisher that returns after a gap never counts as an outage or a restoration. A change of power source during such a gap therefore produces no power alert. Keep the threshold in line with `stale_after`. To test an alert, set the power source state in **Developer Tools → States** while the publisher is stopped, then remove the test notifications.
+
+## 9. Remove the publisher
+
+If you registered the metrics task, stop and remove it with `.\Set-WatchTask.ps1 -Metrics -Remove`. Stop any foreground loop as well. Remove the card and any packages you added. To delete only the nine states for the configured prefix, verify the destination and prefix again and run the following command **before** changing the configuration or revoking the token.
 
 ```powershell
 .\Get-UpsMetrics.ps1 -HomeAssistant -RemoveStates

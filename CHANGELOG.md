@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Add a Home Assistant [dashboard card](docs/home-assistant.md#5-add-the-dashboard-card) for the nine published states. It labels the firmware runtime as an estimate of 8 s per percent that ignores the load.
+- Add an optional package that reports whether the states are current, frozen, missing or sent while the UPS cannot be read. It uses `last_reported`, so it works with the v0.3.0 publisher.
+- Add optional notifications for mains failure and return. They never fire when the publisher goes silent or the UPS cannot be read.
+- Document how to keep one set of UPS entities. The card lists sensors that look like a second source for the same UPS.
+- Accept a reply only when two full reads of reports `0xA0`–`0xA6` match, and poll those reports only when the device has the 8-byte reply layout.
+- In loop mode, log startup errors such as a missing token or a second instance. Log the full message for refused redirects.
+- The launcher accepts only plain numbers. An enabled beeper shows a loud speaker icon.
+- Test the Home Assistant files in isolated Home Assistant Core 2026.11 and 2026.12 with the exact v0.3.0 payloads.
+
 ## v0.3.0
 
 - Read battery charge, estimated runtime, battery voltage, power source, input and output voltage, input frequency, load and alarm state with `.\Get-UpsMetrics.ps1`. The telemetry reader opens the device read-only.

@@ -16,7 +16,7 @@ All values below come from read-only captures on mains power in December 2026. T
 | Output voltage | `0x21` Output.Voltage | 214–240 V | Equal to input on mains power |
 | Output frequency | `0x22` Output.Frequency | 50 Hz | Not published to Home Assistant |
 | Load | `0x1F` Output.PercentLoad | 9–17 % | |
-| Power source | `0x0A` and `0x26` PresentStatus.ACPresent | 1 | Matched Windows Kernel-Power events during short outages |
+| Power source | `0x0A` and `0x26` PresentStatus.ACPresent | 1 | Captured on mains power only. The value on battery is not yet confirmed by a capture |
 | Alarm | `0x13` and `0x25` AudibleAlarmControl | 2 enabled, 3 muted | Agrees with bit 0 of the status flags |
 | Ratings | ConfigVoltage, ConfigCurrent, ConfigFrequency | 230 V, 9 A, 50 Hz | Agree with the F reply, which adds a 24 V battery |
 | Temperature | `0x2C` and `0x2D` Temperature | 35 or 50 | Unverified. See below |
@@ -40,7 +40,7 @@ The USB controller copies the UPS serial replies into feature reports `0xA0`–`
 
 Flags from left to right mean utility failure, low battery, voltage regulation, UPS failure, line-interactive type, self-test, shutdown and beeper on. Powercom's [serial protocol description](https://www.upspowercom.com/pcm-download/UPS-Protocol.pdf) ([NUT mirror](https://networkupstools.org/protocols/powercom/UPS-Protocol.pdf)) names the DQ1 fields: battery level is the sixth and temperature the seventh. The seventh field reads 35.0 in Q1 and 50.0 in DQ1. HID usage Temperature switches between those two values, so the scripts don't publish it.
 
-`Get-UpsMetrics.ps1` uses a reply only when the byte count equals the full length, the text matches the expected format and report `0xA0` is unchanged when read again. The other captures in [`tests/fixtures`](../tests/fixtures/0d9f-0004-reply-buffers.txt) are partial or torn buffers that it must reject.
+`Get-UpsMetrics.ps1` reads reports `0xA0`–`0xA6` twice and uses a reply only when both reads match byte for byte, the byte count equals the full length and the text matches the expected format. This lowers the chance of a reply mixed from two buffer updates but cannot rule it out, since the controller gives no sequence number. It polls these reports only when `0xA0` holds seven bytes of an 8-byte feature report. The other captures in [`tests/fixtures`](../tests/fixtures/0d9f-0004-reply-buffers.txt) are partial or torn buffers that it must reject.
 
 ## Two firmware families share 0D9F:0004
 
@@ -62,7 +62,7 @@ Flags from left to right mean utility failure, low battery, voltage regulation, 
 | `00A5` | Vanguard (VGD) | usbhid-ups | UPS |
 | `00A6` | Black Knight Pro (BNT) | usbhid-ups | UPS |
 
-All IDs use vendor ID `0D9F`. Only `0004` is tested here. `Get-UpsMetrics.ps1 -ProductId` and `Mute-UpsBeeper.ps1 -Status -ProductId` can read other IDs, but they decode only standard HID usages there.
+All IDs use vendor ID `0D9F`. Only `0004` is tested here. `Get-UpsMetrics.ps1 -ProductId` and `Mute-UpsBeeper.ps1 -Status -ProductId` can read other IDs, but there they decode only standard HID usages. Fields that declare a physical unit or unit exponent are skipped on every device. The tested unit declares none, but on devices that do, most voltages and the runtime stay empty.
 
 Sources:
 

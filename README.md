@@ -30,7 +30,9 @@ The metrics script opens the USB HID device for reading only. A reading can take
 
 On the tested unit, `OL` means mains power and `OB` means battery power. Status flags can also include `LB` for low battery, `CHRG` for charging and `DISCHRG` for discharging. The offline checks simulate an outage. The sample was captured on mains power.
 
-See the [Home Assistant setup](docs/home-assistant.md) for the optional publisher, its separate scheduled task and removal instructions.
+See the [Home Assistant setup](docs/home-assistant.md) for the optional publisher, its separate scheduled task and removal instructions. It also has a dashboard card, a feed status that tells a silent publisher from an unreadable UPS, and optional outage notifications that ignore lost connections.
+
+![Home Assistant card with sample readings and a 13 min firmware runtime estimate](docs/images/home-assistant-dark.png)
 
 ## Check and control the alarm
 
@@ -95,6 +97,8 @@ The embedded C# locates the feature report, reads it and changes only that usage
 ## Checks
 
 Run `.\tests\check.ps1` in Windows PowerShell 5.1. It compiles the embedded C# and exercises alarm logic, captured HID reports, incomplete replies, synthetic power loss, log rotation and token storage with dummy data. Mock commands record REST requests and scheduled task actions. No device, server or real task is used.
+
+The Home Assistant files are checked on Linux in isolated Home Assistant Core. Install `homeassistant` in a fresh Python 3.14 environment and run `python -B tests/test_home_assistant.py`. It posts the exact v0.3.0 payloads through the REST API and needs no network access. `tools/screenshots.py` renders the card images with the same sample states.
 
 For local diagnostics, run `.\Get-UpsMetrics.ps1 -Diagnostics | ConvertTo-Json -Depth 8`. This includes raw USB reports and Windows battery information. Review the output before sharing and omit raw buffers, serial numbers, private paths and identifiers. The included fixture retains only selected fields, parsed frames and reference metrics.
 
