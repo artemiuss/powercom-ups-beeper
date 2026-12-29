@@ -26,7 +26,7 @@ Open the extracted [release](https://github.com/artemiuss/powercom-ups-beeper/re
 .\Get-UpsMetrics.ps1 | Select-Object Power, BatteryCharge, BatteryRuntime, Load
 ```
 
-The metrics script opens the USB HID device for reading only. A reading can take several seconds while the controller refreshes. Runtime is in seconds, load and charge are percentages, voltage is in volts and frequency is in hertz. An empty value means the report was missing or could not be interpreted. Battery runtime is the device's estimate.
+The metrics script opens the USB HID device for reading only. A reading can take several seconds while the controller refreshes. Runtime is in seconds, load and charge are percentages, voltage is in volts and frequency is in hertz. An empty value means the report was missing or could not be interpreted. Battery voltage and alarm state appear only after the UPS has sent a complete Powercom reply. Battery runtime is the device's estimate.
 
 On the tested unit, `OL` means mains power and `OB` means battery power. Status flags can also include `LB` for low battery, `CHRG` for charging and `DISCHRG` for discharging. The offline checks simulate an outage. The sample was captured on mains power.
 
@@ -88,7 +88,7 @@ To stop and remove the task and restore sound, run
 
 ## Why read before writing?
 
-On the tested unit, HID Power Device usage `0x84:0x5A` (AudibleAlarmControl) reports `2` for enabled and `3` for muted. Writing `1` toggled the setting. The next few reads could still show the old state. Repeating a write too soon could undo the first one.
+On the tested unit, HID Power Device usage `0x84:0x5A` (AudibleAlarmControl) reports `2` for enabled and `3` for muted. Writing `1` toggled the setting. The next few reads could still show the old state. Repeating a write too soon could undo the first one. Other firmware with the same USB ID reports `1` for normal and `2` for muted and ignores writes. Read the [compatibility notes](docs/compatibility.md) before using a write mode on another unit.
 
 The embedded C# locates the feature report, reads it and changes only that usage. A one-shot command waits up to 20 seconds for confirmation before a retry. Watch mode also records diagnostic flags from reports `0xA0` through `0xA6` when available. Unknown states do not trigger writes.
 
