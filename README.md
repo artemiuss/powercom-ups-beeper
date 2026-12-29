@@ -2,13 +2,37 @@
 
 [![Checks](https://github.com/artemiuss/powercom-ups-beeper/actions/workflows/checks.yml/badge.svg)](https://github.com/artemiuss/powercom-ups-beeper/actions/workflows/checks.yml) · [![Release](https://img.shields.io/github/v/release/artemiuss/powercom-ups-beeper)](https://github.com/artemiuss/powercom-ups-beeper/releases/latest) [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Read, mute or re-enable a Powercom UPS alarm from Windows PowerShell. A watch mode handles units that turn the beeper back on after a while. It uses Windows USB HID directly.
+Read battery charge, runtime, voltage, load and power source from Windows PowerShell. Optionally publish nine sensor states to [Home Assistant](docs/home-assistant.md). A separate script controls the alarm and can mute it again if the UPS turns it back on.
 
 **Tested hardware** — one Powercom USB device with VID `0D9F` and PID `0004`. Firmware behavior can vary. The script refuses ambiguous device matches.
 
 > Muting can silence an important warning during a power outage. Keep an independent way to monitor battery state. Watch mode also mutes on battery power.
 
-## Try it
+## Preview the data offline
+
+Open the extracted [release](https://github.com/artemiuss/powercom-ups-beeper/releases/latest) directory in Windows PowerShell 5.1. Both commands below replay a sample from a Powercom 0D9F:0004. They need no UPS, network or credentials.
+
+```powershell
+.\Get-UpsMetrics.ps1 -Sample
+.\Get-UpsMetrics.ps1 -Sample -Preview
+```
+
+![PowerShell preview of nine sensor states, including 100 percent charge and 800 seconds of estimated runtime](docs/images/metrics.png)
+
+## Read a connected UPS
+
+```powershell
+.\Get-UpsMetrics.ps1
+.\Get-UpsMetrics.ps1 | Select-Object Power, BatteryCharge, BatteryRuntime, Load
+```
+
+The metrics script opens the USB HID device for reading only. A reading can take several seconds while the controller refreshes. Runtime is in seconds, load and charge are percentages, voltage is in volts and frequency is in hertz. An empty value means the report was missing or could not be interpreted. Battery runtime is the device's estimate.
+
+On the tested unit, `OL` means mains power and `OB` means battery power. Status flags can also include `LB` for low battery, `CHRG` for charging and `DISCHRG` for discharging. The offline checks simulate an outage. The sample was captured on mains power.
+
+See the [Home Assistant setup](docs/home-assistant.md) for the optional publisher, its separate scheduled task and removal instructions.
+
+## Check and control the alarm
 
 Connect the UPS by USB. In Windows PowerShell 5.1, open the extracted project directory. Start with the read-only command.
 
@@ -70,7 +94,9 @@ The embedded C# locates the feature report, reads it and changes only that usage
 
 ## Checks
 
-Run `.\tests\check.ps1` to compile the embedded code and test device selection with mock IDs, state decoding and power flags. The check never opens a device. For hardware diagnostics, use `-Status` and verify the USB ID in Device Manager before trying any write.
+Run `.\tests\check.ps1` in Windows PowerShell 5.1. It compiles the embedded C# and exercises alarm logic, captured HID reports, incomplete replies, synthetic power loss, log rotation and token storage with dummy data. Mock commands record REST requests and scheduled task actions. No device, server or real task is used.
+
+For local diagnostics, run `.\Get-UpsMetrics.ps1 -Diagnostics | ConvertTo-Json -Depth 8`. This includes raw USB reports and Windows battery information. Review the output before sharing and omit raw buffers, serial numbers, private paths and identifiers. The included fixture retains only selected fields, parsed frames and reference metrics.
 
 [MIT license](LICENSE)
 
