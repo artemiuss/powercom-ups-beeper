@@ -254,6 +254,11 @@ async def unforced(ha):
     check(hass.states.is_state(STATUS, "ok") and hass.states.is_state(PROBLEM, "off"), "status follows a publish")
     now = dt_util.utcnow()
     to_tick = 60 - now.second - now.microsecond / 1e6
+    if to_tick < 10:  # too close to a tick: start after it
+        await asyncio.sleep(to_tick + 1)
+        await hass.async_block_till_done()
+        now = dt_util.utcnow()
+        to_tick = 60 - now.second - now.microsecond / 1e6
     # Readings that turn older than stale_after just after the next minute starts.
     age = STALE_AFTER + 1 - to_tick
     for entity_id, body in READING.items():
