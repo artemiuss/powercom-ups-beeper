@@ -88,7 +88,7 @@ The firmware runtime estimate is the device's own figure. The tested unit report
 
 The states sent through the REST API have no `unique_id` and no device. Home Assistant keeps them unchanged when updates stop. Each identical cycle still refreshes `last_reported`, so the age of the oldest of the nine states shows whether the publisher is alive.
 
-For automations, add [`home-assistant/powercom_ups.yaml`](../home-assistant/powercom_ups.yaml) as a [package](https://www.home-assistant.io/docs/configuration/packages/), check the configuration and restart Home Assistant. It creates two entities and copies no reading:
+For automations, add [`home-assistant/powercom_ups.yaml`](../home-assistant/powercom_ups.yaml) as a [package](https://www.home-assistant.io/docs/configuration/packages/), check the configuration and restart Home Assistant. It requires Home Assistant 2025.9 or later, the first release whose template entities accept `default_entity_id`, and was tested on 2026.11 and 2026.12. It creates two entities and copies no reading:
 
 | Entity | State |
 | --- | --- |
@@ -109,7 +109,7 @@ The card lists other sensors that look like the same UPS: a second `*_power_sour
 
 ## 8. Optional notifications
 
-[`home-assistant/powercom_ups_notifications.yaml`](../home-assistant/powercom_ups_notifications.yaml) is a package with three example automations. They create persistent notifications. Replace the action with your notify service after testing.
+[`home-assistant/powercom_ups_notifications.yaml`](../home-assistant/powercom_ups_notifications.yaml) is a package with three example automations. They create persistent notifications. Replace the action with your notify service after testing. The automations use the `triggers:`, `conditions:` and `actions:` syntax, which requires Home Assistant 2024.10 or later. The feed alert also needs the status package and therefore 2025.9 or later. They were tested on 2026.11 and 2026.12.
 
 - **UPS on battery** fires on a change from `mains` to `battery`.
 - **UPS back on mains** fires on a change from `battery` to `mains` and gives the time on battery.
