@@ -95,7 +95,7 @@ For automations, add [`home-assistant/powercom_ups.yaml`](../home-assistant/powe
 | `sensor.powercom_feed_status` | `ok`, `ups_unreadable`, `stale` or `missing` |
 | `binary_sensor.powercom_feed_problem` | `on` unless the status is `ok`, with the status in the `reason` attribute |
 
-Set `prefix` to your entity prefix. Keep `stale_after` at least three times `-IntervalSeconds` plus 30 s, because one failed UPS read skips a cycle. The default of 120 s suits a 30 s interval. After a Home Assistant restart the status is `missing` until the publisher's next successful request. Its retry delay grows after errors, so allow a few minutes.
+Set `prefix` to your entity prefix. Keep `stale_after` at least three times `-IntervalSeconds` plus 30 s, because one failed UPS read skips a cycle. The default of 120 s suits a 30 s interval. After a Home Assistant restart the status is `missing` until the publisher's next successful request. Its retry delay doubles after each error up to 10 minutes, so allow up to 10 minutes.
 
 ## 7. Keep one set of UPS entities
 
@@ -113,9 +113,9 @@ The card lists other sensors that look like the same UPS: a second `*_power_sour
 
 - **UPS on battery** fires on a change from `mains` to `battery`.
 - **UPS back on mains** fires on a change from `battery` to `mains` and gives the time on battery.
-- **UPS readings unavailable** fires after the feed problem has been on for 10 minutes. It needs the status package and says that it tells nothing about mains power.
+- **UPS readings unavailable** fires after the feed problem has been on for 15 minutes, longer than the publisher's longest retry delay of 10 minutes. It needs the status package and says that it tells nothing about mains power.
 
-The power alerts need a previous reading under 120 s old. A silent publisher, an unreadable UPS (`unavailable`), a restart of Home Assistant or a publisher that returns after a gap never counts as an outage or a restoration. A change of power source during such a gap therefore produces no power alert. Keep the threshold in line with `stale_after`. To test an alert, set the power source state in **Developer Tools → States** while the publisher is stopped, then remove the test notifications.
+The power alerts need a previous reading at most 120 s old, the same limit as the default `stale_after`. A silent publisher, an unreadable UPS (`unavailable`), a restart of Home Assistant or a publisher that returns after a gap never counts as an outage or a restoration. A change of power source during such a gap therefore produces no power alert. Keep the threshold in line with `stale_after`. To test an alert, set the power source state in **Developer Tools → States** while the publisher is stopped, then remove the test notifications.
 
 ## 9. Remove the publisher
 

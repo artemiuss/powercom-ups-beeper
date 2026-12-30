@@ -2,7 +2,7 @@
 # Replace persistent_notification.create with your notify action after testing.
 #
 # The power alerts fire only on a live mains <-> battery change: the previous reading must
-# be under stale_after seconds old. Silence, an unreadable UPS ("unavailable"), a Home
+# be at most stale_after seconds old, as for the feed status. Silence, an unreadable UPS ("unavailable"), a Home
 # Assistant restart or a publisher returning after a gap never count as an outage.
 # The feed alert needs powercom_ups.yaml and is about the data, not about mains power.
 automation:
@@ -16,7 +16,7 @@ automation:
         to: battery
     conditions:
       - condition: template
-        value_template: "{{ (now() - trigger.from_state.last_reported).total_seconds() < 120 }}"
+        value_template: "{{ (now() - trigger.from_state.last_reported).total_seconds() <= 120 }}"
     actions:
       - action: persistent_notification.create
         data:
@@ -36,7 +36,7 @@ automation:
         to: mains
     conditions:
       - condition: template
-        value_template: "{{ (now() - trigger.from_state.last_reported).total_seconds() < 120 }}"
+        value_template: "{{ (now() - trigger.from_state.last_reported).total_seconds() <= 120 }}"
     actions:
       - action: persistent_notification.create
         data:
@@ -55,7 +55,7 @@ automation:
         entity_id: binary_sensor.powercom_feed_problem
         to: "on"
         for:
-          minutes: 10
+          minutes: 15
     actions:
       - action: persistent_notification.create
         data:

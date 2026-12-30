@@ -77,6 +77,17 @@ def files():
     check(names["sensor.powercom_ups_battery_runtime"] == "s", "runtime is in seconds")
     for kind, text in (("power", "trigger.from_state.last_reported"), ("feed", "binary_sensor.powercom_feed_problem")):
         check(text in (HA / "powercom_ups_notifications.yaml").read_text(), kind)
+    # The power alerts treat a reading as live exactly when the status does: up to stale_after seconds old.
+    check("total_seconds() > stale_after" in section["sensor"][0]["state"], "status threshold")
+    check("{%- elif age > stale_after -%}" in markdown["content"], "card threshold")
+    automations = load_yaml(str(HA / "powercom_ups_notifications.yaml"))["automation"]
+    for automation in automations[:2]:
+        (condition,) = automation["conditions"]
+        match = re.fullmatch(r"\{\{ \(now\(\) - trigger\.from_state\.last_reported\)\.total_seconds\(\) <= (\d+) \}\}",
+                             condition["value_template"])
+        check(match and int(match.group(1)) == section["variables"]["stale_after"], automation["id"])
+    # Longer than the publisher's 600 s maximum backoff, so one retry delay alone never alerts.
+    check(automations[2]["triggers"][0]["for"] == {"minutes": 15}, "feed alert waits 15 minutes")
     print("PASS static checks of package, card and notification examples")
 
 
@@ -324,9 +335,19 @@ async def notifications(ha):
     hass.states.async_remove(SOURCE)
     await step(battery, [], "first state after restart")
     await step(mains, ["UPS back on mains"], "a live return after that")
+    # At the boundary the alerts agree with the status: a reading exactly stale_after seconds old is live.
+    base = dt_util.now().replace(microsecond=0) - timedelta(minutes=5)
+    for age, expect in ((STALE_AFTER, ["UPS on battery"]), (STALE_AFTER + 1, [])):
+        hass.states.async_set(SOURCE, "mains", READING[SOURCE]["attributes"], timestamp=base.timestamp())
+        await hass.async_block_till_done()
+        calls.clear()
+        with patch.object(dt_util, "now", return_value=base + timedelta(seconds=age)):
+            hass.states.async_set(SOURCE, "battery", battery[SOURCE]["attributes"])
+            await hass.async_block_till_done()
+        got = [c[1]["title"] for c in calls if c[0] == "create"]
+        check(got == expect, f"previous reading {age} s old: {got}")
     # The feed alert explains each reason and never mentions an outage as fact.
     automation = load_yaml(str(HA / "powercom_ups_notifications.yaml"))["automation"][2]
-    check(automation["triggers"][0]["for"] == {"minutes": 10}, "feed alert waits 10 minutes")
     source = automation["actions"][0]["data"]["message"]
     for reason, text in (("ups_unreadable", "cannot read the UPS"), ("stale", "No update from the publisher"),
                          ("missing", "states are missing")):
