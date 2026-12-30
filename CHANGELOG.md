@@ -7,7 +7,7 @@
 - Add optional notifications for mains failure and return. They never fire when the publisher goes silent or the UPS cannot be read.
 - Document how to keep one set of UPS entities. The card lists sensors that look like a second source for the same UPS.
 - Accept a reply only when two full reads of reports `0xA0`–`0xA6` match, and poll those reports only when the device has the 8-byte reply layout.
-- In loop mode, log startup errors such as a missing token or a second instance. Log the full message for refused redirects.
+- In loop mode, log startup errors such as a missing token or a second instance. Log the full message for refused redirects, and an HTTP error on one line with its status code instead of the response page.
 - The launcher accepts only plain numbers. An enabled beeper shows a loud speaker icon.
 - Test the Home Assistant files in isolated Home Assistant Core 2026.11 and 2026.12 with the exact v0.3.0 payloads.
 

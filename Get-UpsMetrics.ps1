@@ -582,6 +582,28 @@ function Send-HomeAssistantStates([string]$BaseUrl, [string]$Token, [object[]]$S
   }
 }
 
+# One line per Home Assistant error, so the loop logs a repeated error only once. For an HTTP
+# error, Windows PowerShell 5.1 returns the response body from ToString(), often several lines of
+# HTML, and drops the status code. Use the exception's message, which has the status code, and the
+# first line of the body. Other errors keep ToString(), which holds the cmdlet's message, for
+# example for a refused redirect.
+function Get-HomeAssistantErrorText($ErrorRecord) {
+  if ($ErrorRecord.Exception.Response) {
+    $text = $ErrorRecord.Exception.Message
+    $details = if ($ErrorRecord.ErrorDetails) { $ErrorRecord.ErrorDetails.Message }
+    $first = @("$details" -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | Select-Object -First 1
+    if ($first) {
+      if ($first.Length -gt 100) { $first = $first.Substring(0, 100) + '...' }
+      $text = "$text $first"
+    }
+  } else {
+    $text = $ErrorRecord.ToString()
+  }
+  $text = ($text -replace '\s+', ' ').Trim()
+  if ($text.Length -gt 300) { $text = $text.Substring(0, 300) + '...' }
+  $text
+}
+
 function Log([string]$message) {
   $line = "{0} - {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $message
   Write-Output $line
@@ -747,8 +769,8 @@ try {
         if ($haError) { Log 'Home Assistant reachable again'; $haError = '' }
         $backoff = $IntervalSeconds
       } catch {
-        # ToString() keeps the cmdlet's message, e.g. for a refused redirect.
-        if ($_.ToString() -ne $haError) { $haError = $_.ToString(); Log "ERROR: Home Assistant: $haError" }
+        $message = Get-HomeAssistantErrorText $_
+        if ($message -ne $haError) { $haError = $message; Log "ERROR: Home Assistant: $haError" }
         $retryAt = (Get-Date).AddSeconds($backoff)
         $backoff = [Math]::Min($backoff * 2, 600)
       }

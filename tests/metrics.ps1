@@ -18,7 +18,7 @@ Assert ($code.Contains('GenericRead = 0x80000000')) 'the device must be opened w
 if (-not ('PcmUpsTelemetry' -as [type])) { Add-Type -TypeDefinition $code }
 
 foreach ($name in 'Get-HidUsageName', 'Get-HidFieldPath', 'ConvertTo-HidFieldInfo', 'Get-UpsTextFrame', 'ConvertFrom-UpsTextFrame',
-                  'ConvertTo-UpsMetrics', 'ConvertTo-HomeAssistantStates', 'Test-UpsReplyChannel', 'Get-HomeAssistantSettings', 'Read-HomeAssistantToken', 'Send-HomeAssistantStates') {
+                  'ConvertTo-UpsMetrics', 'ConvertTo-HomeAssistantStates', 'Test-UpsReplyChannel', 'Get-HomeAssistantSettings', 'Read-HomeAssistantToken', 'Send-HomeAssistantStates', 'Get-HomeAssistantErrorText') {
   $f = $tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
   . ([scriptblock]::Create($f.Extent.Text))
 }
@@ -256,6 +256,58 @@ $calls.Clear(); $recorder.failAfter = -1
 Send-HomeAssistantStates 'http://ha.example:8123' 'tkn' $states -Remove
 Assert (@($calls | Where-Object { $_.Method -ne 'Delete' }).Count -eq 0 -and $calls.Count -eq $states.Count) 'DELETE on removal'
 Remove-Item function:Invoke-RestMethod
+
+# Home Assistant errors from a real Invoke-RestMethod against a loopback socket: a proxy's 502 with
+# a multi-line HTML body, the same 502 again, and a redirect, which the publisher refuses.
+$page = "<html>`r`n<head><title>502 Bad Gateway</title></head>`r`n<body>`r`n<center><h1>502 Bad Gateway</h1></center>`r`n" + ('<p>padding</p>' * 40) + "`r`n</body>`r`n</html>`r`n"
+$badGateway = "HTTP/1.1 502 Bad Gateway`r`nContent-Type: text/html`r`nContent-Length: $($page.Length)`r`nConnection: close`r`n`r`n$page"
+$redirect = "HTTP/1.1 302 Found`r`nLocation: http://127.0.0.1:9/elsewhere`r`nContent-Length: 0`r`nConnection: close`r`n`r`n"
+$listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
+$server = [powershell]::Create()
+try {
+  $listener.Start()
+  $null = $server.AddScript({
+    param($Listener, $Replies)
+    foreach ($reply in $Replies) {
+      $client = $Listener.AcceptTcpClient()
+      try {
+        $client.ReceiveTimeout = 5000
+        $stream = $client.GetStream()
+        $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::ASCII)
+        $length = 0; $continue = $false
+        while ($line = $reader.ReadLine()) {
+          if ($line -match '^Content-Length:\s*(\d+)') { $length = [int]$Matches[1] }
+          if ($line -match '^Expect:\s*100-continue') { $continue = $true }
+        }
+        if ($continue) { $length = 0 }
+        $buffer = New-Object char[] 4096
+        while ($length -gt 0) { $n = $reader.Read($buffer, 0, [Math]::Min($length, 4096)); if ($n -le 0) { break }; $length -= $n }
+        $bytes = [Text.Encoding]::ASCII.GetBytes($reply)
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush()
+        $client.Client.Shutdown([Net.Sockets.SocketShutdown]::Send)
+      } finally { $client.Close() }
+    }
+  }).AddArgument($listener).AddArgument(@($badGateway, $badGateway, $redirect))
+  $async = $server.BeginInvoke()
+  $url = "http://127.0.0.1:$($listener.LocalEndpoint.Port)"
+  $texts = foreach ($i in 1..3) {
+    try { Send-HomeAssistantStates $url 'tkn' @($states[0]); throw "Check failed: request $i succeeded" }
+    catch { if ($_.Exception.Message -like 'Check failed*') { throw }; Get-HomeAssistantErrorText $_ }
+  }
+  Assert ($texts[0] -match '\b502\b' -and $texts[0] -notmatch '[\r\n]' -and $texts[0].Length -le 300) "a 502 is logged on one line with its status code: $($texts[0])"
+  Assert ($texts[0] -notmatch 'padding') "only the first line of the body is logged: $($texts[0])"
+  Assert ($texts[0] -ceq $texts[1]) 'a repeated 502 gives the same text, so it is logged once'
+  if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    Assert ($texts[2] -like '*maximum redirection count has been exceeded*-MaximumRedirection parameter.') "the redirect refusal is logged in full: $($texts[2])"
+  } else {
+    Assert ($texts[2] -match '302|redirect') "the redirect refusal is logged: $($texts[2])"
+  }
+  $null = $async.AsyncWaitHandle.WaitOne(10000)
+} finally {
+  $listener.Stop()
+  $server.Dispose()
+}
 
 # Loop mode logs startup errors beside the script, because the scheduled task has no console.
 # Runs a copy in a temporary folder with a dead URL and a temporary token path. Never reaches the loop.
