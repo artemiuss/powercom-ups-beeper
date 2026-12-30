@@ -11,11 +11,13 @@ import os
 import re
 import socket
 import sys
+import time
 import traceback
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from aiohttp import ClientSession
 from homeassistant import bootstrap, config, loader
@@ -39,6 +41,11 @@ SOURCE = "sensor.powercom_ups_power_source"
 STATUS = "sensor.powercom_feed_status"
 PROBLEM = "binary_sensor.powercom_feed_problem"
 STALE_AFTER = 120
+# Home Assistant's time zone differs from the process zone, so a template that
+# uses the process zone shows the wrong time in a notification.
+HA_TIME_ZONE = "Europe/Kyiv"
+os.environ["TZ"] = "America/New_York"
+time.tzset()
 
 
 def check(condition, message):
@@ -84,7 +91,7 @@ def prepare(root, port):
     test["template"][0]["binary_sensor"][0]["state"] = test["template"][0]["binary_sensor"][0]["state"].replace(STATUS, STATUS + "_test")
     (root / "configuration.yaml").write_text(json.dumps({
         "homeassistant": {
-            "name": "Test", "time_zone": "Europe/Kyiv", "unit_system": "metric",
+            "name": "Test", "time_zone": HA_TIME_ZONE, "unit_system": "metric",
             "latitude": 0, "longitude": 0, "elevation": 0, "currency": "EUR",
             "packages": {
                 "powercom_ups": package,
@@ -291,11 +298,17 @@ async def notifications(ha):
         check(got == expect, f"{label}: {got}")
         return calls[0][1]["message"] if calls else ""
 
+    def local_time():
+        """HH:MM of the change in Home Assistant's time zone, checked to differ from the process zone."""
+        changed = hass.states.get(SOURCE).last_changed
+        check(changed.astimezone().utcoffset() != changed.astimezone(ZoneInfo(HA_TIME_ZONE)).utcoffset(), "zones differ")
+        return changed.astimezone(ZoneInfo(HA_TIME_ZONE)).strftime("%H:%M")
+
     await ha.publish(READING)
     message = await step(battery, ["UPS on battery"], "live outage")
-    check(re.search(r"failed at \d\d:\d\d\. Battery 100%, load 11%\.", message), message)
+    check(f"failed at {local_time()}. Battery 100%, load 11%." in message, message)
     message = await step(mains, ["UPS back on mains"], "live return")
-    check(re.search(r"returned at \d\d:\d\d after 1 min on battery\. Battery 100%\.", message), message)
+    check(f"returned at {local_time()} after 1 min on battery. Battery 100%." in message, message)
     # Not readable is not an outage, and the return from it is not a restoration.
     await step(UNREADABLE, [], "unreadable")
     await step(battery, [], "unavailable to battery")

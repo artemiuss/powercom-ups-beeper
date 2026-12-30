@@ -23,7 +23,7 @@ automation:
           notification_id: powercom_ups_power
           title: UPS on battery
           message: >-
-            Mains power to the UPS failed at {{ trigger.to_state.last_changed.astimezone().strftime('%H:%M') }}.
+            Mains power to the UPS failed at {{ (trigger.to_state.last_changed | as_local).strftime('%H:%M') }}.
             Battery {{ states('sensor.powercom_ups_battery_charge') }}%, load {{ states('sensor.powercom_ups_load') }}%.
 
   - id: powercom_ups_mains_restored
@@ -43,7 +43,7 @@ automation:
           notification_id: powercom_ups_power
           title: UPS back on mains
           message: >-
-            Mains power returned at {{ trigger.to_state.last_changed.astimezone().strftime('%H:%M') }}
+            Mains power returned at {{ (trigger.to_state.last_changed | as_local).strftime('%H:%M') }}
             after {{ ((trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() / 60) | round(0, 'ceil') | int }} min on battery.
             Battery {{ states('sensor.powercom_ups_battery_charge') }}%.
 
