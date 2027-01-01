@@ -656,10 +656,16 @@ function Read-UpsTextFrames([string]$Path, [int]$TimeoutMs = 4000) {
   @($found.Values)
 }
 
+# Throws when the UPS opens but gives neither a valid HID value nor a reply, so callers treat it
+# like a device that cannot be opened. A valid zero or a partial sample is a reading.
 function Read-UpsMetrics([string]$Path, [string]$PidHex) {
   $snapshot = [PcmUpsTelemetry]::Read($Path, $false)
   $fields = @($snapshot.Fields | ForEach-Object { ConvertTo-HidFieldInfo $_ })
   $frames = if ($PidHex -eq '0004' -and (Test-UpsReplyChannel $fields $snapshot.FeatureLength)) { Read-UpsTextFrames $Path } else { @() }
+  if (-not $frames -and @($fields | Where-Object { $_.Valid }).Count -eq 0) {
+    $cause = $fields | Where-Object { $_.Error } | Select-Object -First 1 -ExpandProperty Error
+    throw "The UPS opened but returned no usable data$(if ($cause) { " ($cause)" })."
+  }
   ConvertTo-UpsMetrics -Fields $fields -Frames $frames -ProductId $PidHex
 }
 

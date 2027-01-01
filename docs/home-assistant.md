@@ -51,7 +51,7 @@ Check the entity IDs and values in **Developer Tools → States**. If a measurem
 .\Get-UpsMetrics.ps1 -HomeAssistant -IntervalSeconds 30
 ```
 
-Stop with Ctrl+C. The loop waits 10–3600 seconds between cycles, according to `-IntervalSeconds`. It tolerates one failed UPS read and sends `unavailable` after two consecutive failures. It backs off after server errors and rotates `Get-UpsMetrics.log` at 5 MiB by default.
+Stop with Ctrl+C. The loop waits 10–3600 seconds between cycles, according to `-IntervalSeconds`. It tolerates one failed UPS read and sends `unavailable` after two consecutive failures. A read also fails when the UPS opens but returns no usable data. A partial reading is still published. It backs off after server errors and rotates `Get-UpsMetrics.log` at 5 MiB by default.
 
 To start at the next sign-in, first stop the foreground loop. Keep the project in a permanent location and use the default token path and local JSON file. The launcher requires Windows Script Host and VBScript.
 

@@ -257,6 +257,100 @@ Send-HomeAssistantStates 'http://ha.example:8123' 'tkn' $states -Remove
 Assert (@($calls | Where-Object { $_.Method -ne 'Delete' }).Count -eq 0 -and $calls.Count -eq $states.Count) 'DELETE on removal'
 Remove-Item function:Invoke-RestMethod
 
+# Complete read failures, through a copy of the script with a fake HID class and its own mutex name.
+# The copy never compiles the real class, so it cannot open a device or meet a running publisher.
+Add-Type @'
+using System;
+using System.Collections.Generic;
+public static class FakeUpsTelemetry {
+  public static Queue<object> Reads = new Queue<object>();
+  public static byte[] Block;
+  public static object Read(string path, bool includeInput) { return Reads.Dequeue(); }
+  public static IDisposable Open(string path) { return new System.IO.MemoryStream(); }
+  public static byte[] ReadBlock(object h, byte first, int count, int size) {
+    if (Block == null) throw new Exception("HidD_GetFeature 0xA0 failed, Win32 error 31");
+    return Block;
+  }
+}
+'@
+# A snapshot where every report fails with Win32 error 31, except for the given values.
+function New-FakeSnapshot([hashtable]$Values = @{}, [switch]$ReplyChannel) {
+  $snapshot = New-Object PcmUpsSnapshot
+  $snapshot.FeatureLength = 8
+  $layout = @(@('Charge', 0x0E, 0x85, 0x66, 0x840024), @('ACPresent', 0x0A, 0x85, 0xD0, 0x840024, 0x840002), @('Load', 0x1F, 0x84, 0x35, 0x84001C))
+  if ($ReplyChannel) { $layout += , @('Reply', 0xA0, 0xFF86, 0x80) }
+  foreach ($d in $layout) {
+    $f = New-Object PcmUpsField
+    $f.Type = 'Feature'; $f.ReportId = $d[1]; $f.UsagePage = $d[2]; $f.Usage = $d[3]; $f.LogicalMax = 255
+    $f.Collection = [long[]](@(0x840004) + @($d | Select-Object -Skip 4))
+    $f.IsButton = $d[0] -eq 'ACPresent'
+    $f.ReportCount = if ($d[0] -eq 'Reply') { 7 } else { 1 }
+    if ($Values.ContainsKey($d[0])) { $f.Value = $Values[$d[0]] } else { $f.Error = 'Win32 error 31' }
+    $snapshot.Fields.Add($f)
+  }
+  $snapshot
+}
+& {
+  $fakeDir = Join-Path $env:TEMP ('ups-fake-' + [guid]::NewGuid())
+  $fakeScript = Join-Path $fakeDir 'Get-UpsMetrics.ps1'
+  [FakeUpsTelemetry]::Reads.Clear(); [FakeUpsTelemetry]::Block = $null
+  $fakeToken = Join-Path $fakeDir 'fake.token'
+  $fake = @{ posts = New-Object Collections.ArrayList; cycles = New-Object Collections.ArrayList }
+  function Get-PnpDevice { [pscustomobject]@{ InstanceId = 'HID\VID_0D9F&PID_0004\FAKE' } }
+  function Invoke-RestMethod { param($Method, $Uri, $Headers, $ContentType, $Body, $TimeoutSec, $MaximumRedirection, [switch]$UseBasicParsing)
+    $null = $fake.posts.Add([pscustomobject]@{ EntityId = "$Uri" -replace '^.*/'; Body = [Text.Encoding]::UTF8.GetString($Body) }) }
+  # Ends each loop cycle, and the loop itself after the last fake read.
+  function Start-Sleep { param($Seconds, $Milliseconds)
+    if (-not $Seconds) { return }
+    $null = $fake.cycles.Add(@($fake.posts)); $fake.posts.Clear()
+    if ([FakeUpsTelemetry]::Reads.Count -eq 0) { throw 'end of the fake reads' } }
+  try {
+    $null = New-Item -ItemType Directory -Path $fakeDir
+    $text = [IO.File]::ReadAllText($metricsScript).Replace('PcmUpsTelemetry', 'FakeUpsTelemetry').Replace("'PowercomUpsMetrics'", "'$([guid]::NewGuid())'")
+    Assert (-not $text.Contains('PcmUpsTelemetry') -and -not $text.Contains("'PowercomUpsMetrics'")) 'the copy uses only the fakes'
+    [IO.File]::WriteAllText($fakeScript, $text)
+    ConvertTo-SecureString 'fake' -AsPlainText -Force | ConvertFrom-SecureString | Set-Content -LiteralPath $fakeToken
+    $publish = @{ HomeAssistant = $true; Url = 'http://ha.example:8123'; TokenPath = $fakeToken }
+
+    # Partial samples are readings: a lone zero, or a reply when every HID value failed.
+    [FakeUpsTelemetry]::Reads.Enqueue((New-FakeSnapshot @{ Load = 0 }))
+    $got = & $fakeScript
+    Assert ($got.Load -eq 0 -and $null -ne $got.Load -and $null -eq $got.BatteryCharge) 'a single zero value is a reading'
+    [FakeUpsTelemetry]::Reads.Enqueue((New-FakeSnapshot @{ ACPresent = 0 }))
+    Assert ((& $fakeScript).Power -eq 'battery') 'a single zero flag is a reading'
+    [FakeUpsTelemetry]::Block = $replyBytes
+    [FakeUpsTelemetry]::Reads.Enqueue((New-FakeSnapshot -ReplyChannel))
+    $got = & $fakeScript
+    Assert ($got.Power -eq 'mains' -and $got.InputVoltage -eq 218 -and $got.Flags -eq '00001000') 'a reply alone is a reading'
+    [FakeUpsTelemetry]::Block = $null
+
+    # Loop mode. tests\fixtures\home-assistant-states.json names what two failed reads publish.
+    foreach ($values in @{ Load = 11 }, @{}, @{}, @{ Load = 0 }, @{}) { [FakeUpsTelemetry]::Reads.Enqueue((New-FakeSnapshot $values)) }
+    try { $null = & $fakeScript @publish -IntervalSeconds 10 } catch { if ($_.Exception.Message -ne 'end of the fake reads') { throw } }
+    $counts = @($fake.cycles | ForEach-Object { $_.Count }) -join ' '
+    $sent = @($fake.cycles[2] | ForEach-Object { ($_.Body | ConvertFrom-Json).state }) -join ' '
+    Assert ($counts -eq '9 0 9 9 0') "one complete read failure publishes nothing: requests per cycle are $counts, the second failure sent $sent"
+    $contract = Get-Content (Join-Path $fixtures 'home-assistant-states.json') -Raw | ConvertFrom-Json
+    for ($i = 0; $i -lt 2; $i++) {
+      $name = $contract.failed_reads[$i]
+      $expected = if ($name) { @($contract.$name.PSObject.Properties | ForEach-Object { $_.Name + ($_.Value | ConvertTo-Json -Depth 5 -Compress) }) -join "`n" } else { '' }
+      Assert ((@($fake.cycles[1 + $i] | ForEach-Object { $_.EntityId + $_.Body }) -join "`n") -ceq $expected) "failed read $($i + 1) publishes '$name'"
+    }
+    Assert ((($fake.cycles[3] | Where-Object { $_.EntityId -like '*_load' }).Body | ConvertFrom-Json).state -eq '0') 'a partial sample with a zero is published'
+    $log = @(Get-Content -LiteralPath ([IO.Path]::ChangeExtension($fakeScript, '.log')) | ForEach-Object { $_.Substring(22) })
+    Assert ($log.Count -eq 4 -and $log[1] -like 'ERROR: UPS: *Win32 error 31*' -and $log[2] -eq 'UPS readable again' -and $log[3] -eq $log[1]) "each failure is logged once: $($log -join ' | ')"
+
+    # Single runs report the failure and publish nothing.
+    $fake.posts.Clear()
+    foreach ($run in @{}, $publish) {
+      [FakeUpsTelemetry]::Reads.Enqueue((New-FakeSnapshot -ReplyChannel))
+      $message = ''
+      try { $null = & $fakeScript @run } catch { $message = $_.Exception.Message }
+      Assert ($message -like '*Win32 error 31*' -and $fake.posts.Count -eq 0) "a complete read failure is an error, got '$message' and $($fake.posts.Count) requests"
+    }
+  } finally { Remove-Item -LiteralPath $fakeDir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # Home Assistant errors from a real Invoke-RestMethod against a loopback socket: a proxy's 502 with
 # a multi-line HTML body, the same 502 again, and a redirect, which the publisher refuses.
 $page = "<html>`r`n<head><title>502 Bad Gateway</title></head>`r`n<body>`r`n<center><h1>502 Bad Gateway</h1></center>`r`n" + ('<p>padding</p>' * 40) + "`r`n</body>`r`n</html>`r`n"

@@ -26,7 +26,7 @@ Open the extracted [release](https://github.com/artemiuss/powercom-ups-beeper/re
 .\Get-UpsMetrics.ps1 | Select-Object Power, BatteryCharge, BatteryRuntime, Load
 ```
 
-The metrics script opens the USB HID device for reading only. A reading can take several seconds while the controller refreshes. Runtime is in seconds, load and charge are percentages, voltage is in volts and frequency is in hertz. An empty value means the report was missing or could not be interpreted. Battery voltage appears only after the UPS has sent a complete Powercom reply. The alarm state must also agree with the beeper flag in that reply. Battery runtime is the device's estimate.
+The metrics script opens the USB HID device for reading only. A reading can take several seconds while the controller refreshes. Runtime is in seconds, load and charge are percentages, voltage is in volts and frequency is in hertz. An empty value means the report was missing or could not be interpreted. If the UPS opens but returns no usable data at all, the script stops with an error. Battery voltage appears only after the UPS has sent a complete Powercom reply. The alarm state must also agree with the beeper flag in that reply. Battery runtime is the device's estimate.
 
 On the tested unit, `OL` means mains power and `OB` means battery power. Status flags can also include `LB` for low battery, `CHRG` for charging and `DISCHRG` for discharging. The offline checks simulate an outage. The sample was captured on mains power.
 

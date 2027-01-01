@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Treat a UPS that opens but returns no usable data as a failed read. The publisher sends `unavailable` for all nine states after two such reads, so the feed status reports `ups_unreadable` instead of `ok`. Without `-IntervalSeconds`, the script stops with an error and publishes nothing.
+
 ## v0.3.1
 
 - Add a Home Assistant [dashboard card](https://github.com/artemiuss/powercom-ups-beeper/blob/v0.3.1/docs/home-assistant.md#5-add-the-dashboard-card) for the nine published states. It labels the firmware runtime as an estimate of 8 s per percent that ignores the load.
