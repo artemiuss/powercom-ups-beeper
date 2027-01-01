@@ -1,5 +1,6 @@
 {
-  "source": "Get-UpsMetrics.ps1 v0.3.0 ConvertTo-HomeAssistantStates with the default prefix. 'reading' replays tests/fixtures/0d9f-0004-diagnostics.json; 'unreadable' is what the loop sends after two failed UPS reads.",
+  "source": "Get-UpsMetrics.ps1 v0.3.0 ConvertTo-HomeAssistantStates with the default prefix. 'reading' replays tests/fixtures/0d9f-0004-diagnostics.json; 'unreadable' is what the loop sends after two failed UPS reads; 'failed_reads' is what it sends after each of them.",
+  "failed_reads": [null, "unreadable"],
   "reading": {
     "sensor.powercom_ups_battery_charge": {
       "state": "100",

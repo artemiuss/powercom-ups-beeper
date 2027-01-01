@@ -234,6 +234,16 @@ async def scenarios(ha):
     check(await ha.status(at=dt_util.now() + timedelta(seconds=STALE_AFTER + 30)) == "stale", "unreadable then silent")
     await ha.publish(READING)
     check(await ha.status() == "ok", "readable again")
+    # A UPS that opens but fails every report: tests/metrics.ps1 checks that the loop sends exactly this.
+    for cycle, name in enumerate(FIXTURE["failed_reads"]):
+        if name:
+            await ha.publish(FIXTURE[name])
+        expected = ("ok", "off") if cycle == 0 else ("ups_unreadable", "on")
+        got = (await ha.status(), hass.states.get(PROBLEM).state)
+        check(got == expected, f"failed read {cycle + 1}: {got}, card {ha.card()[:40]!r}")
+    check(ha.card().startswith("**UPS not readable**"), ha.card())
+    await ha.publish(READING)
+    check(await ha.status() == "ok", "readable after failed reads")
     # v0.3.0 sends unknown when the power source cannot be decoded. That is a reading, not a fault.
     unknown = {SOURCE: {"state": "unknown", "attributes": READING[SOURCE]["attributes"] | {"ups_status": "", "flags": "?"}}}
     await ha.publish(unknown)
