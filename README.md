@@ -44,7 +44,7 @@ Connect the UPS by USB. In Windows PowerShell 5.1, open the extracted project di
 .\Mute-UpsBeeper.ps1 -Status
 ```
 
-For a read-only report of the power source, beeper and raw status flags, run `.\Mute-UpsBeeper.ps1 -Status -Detailed`. Power shows `unknown` if the status text is unavailable. The detailed result is a PowerShell object, so you can pipe it to `ConvertTo-Json`.
+For a read-only report of the power source, beeper and raw status flags, run `.\Mute-UpsBeeper.ps1 -Status -Detailed`. It waits up to four seconds for a complete status reply. Power shows `unknown` if none arrives. The detailed result is a PowerShell object, so you can pipe it to `ConvertTo-Json`.
 
 ![Powercom status report with mains power and a muted beeper](docs/images/status.png)
 
@@ -94,7 +94,7 @@ To stop and remove the task and restore sound, run
 
 On the tested unit, HID Power Device usage `0x84:0x5A` (AudibleAlarmControl) reports `2` for enabled and `3` for muted. Writing `1` toggled the setting. The next few reads could still show the old state. Repeating a write too soon could undo the first one. At least one other unit with the same USB ID reports `1` for normal and `2` for muted and ignores writes to this report. Read the [compatibility notes](docs/compatibility.md) before using a write mode on another unit.
 
-The embedded C# locates the feature report, reads it and changes only that usage. A one-shot command waits up to 20 seconds for confirmation before a retry. Watch mode also records diagnostic flags from reports `0xA0` through `0xA6` when available. Unknown states do not trigger writes.
+The embedded C# locates the feature report, reads it and changes only that usage. A one-shot command waits up to 20 seconds for confirmation before a retry. Watch mode also records diagnostic flags from complete status replies in reports `0xA0` through `0xA6`. It logs `flags=? power=unknown` when the beeper changes between two such replies, or after 12 polls in a row without one. Unknown states do not trigger writes.
 
 ## Checks
 

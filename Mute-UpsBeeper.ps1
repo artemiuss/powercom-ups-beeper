@@ -165,12 +165,23 @@ function Find-UpsPath {
 
 # UPS status flags from its status text, e.g. "00001001":
 # 1st char = on battery (utility fail), last char = beeper active.
-function Get-UpsFlags([string]$path) {
-  try {
-    $txt = ''
-    foreach ($r in 0xA0..0xA6) { $txt += [Text.Encoding]::ASCII.GetString([PcmUpsBeeper]::Raw($path, [byte]$r), 1, 7) }
-    if ($txt -match '([01]{8})\r') { return $Matches[1] }
-  } catch { }
+# Reports 0xA0..0xA6 hold the last serial reply: a byte count, then the text. The buffer also carries
+# replies without flags and leftovers of earlier ones, so flags are used only from a complete status
+# reply that reads the same twice. Returns '?' if none arrives in time. A timeout of 0 tries once.
+function Get-UpsFlags([string]$path, [int]$TimeoutMs = 0) {
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  do {
+    try {
+      $first, $again = foreach ($pass in 1, 2) {
+        -join $(foreach ($r in 0xA0..0xA6) { [char[]][PcmUpsBeeper]::Raw($path, [byte]$r)[1..7] })
+      }
+      $n = [int]$first[0]
+      # Equals compares ordinally. -ceq would ignore zero bytes.
+      if ($n -le 48 -and $first.Equals($again) -and $first.Substring(1, $n) -cmatch
+          '^\(\d{3}\.\d \d{3}\.\d \d{3}\.\d \d{3} \d{2}\.\d (?:\d\.\d\d|\d\d\.\d|\d{4}) \d{2}\.\d ([01]{8})\r$') { return $Matches[1] }
+    } catch { }
+    if ($TimeoutMs) { Start-Sleep -Milliseconds 100 }
+  } while ($timer.ElapsedMilliseconds -lt $TimeoutMs)
   return '?'
 }
 
@@ -192,17 +203,19 @@ if ($Watch) {
   # Runs forever: the UPS on its own re-enables the beeper every 0.5..3 h, so poll at the
   # configured interval, re-mute it at once and log every state change (to find out what resets it).
   Log 'watch started'
-  $path = $null; $prev = ''; $lastErr = ''; $hold = Get-Date
+  $path = $null; $prevCur = $null; $prevFlags = ''; $missed = 0; $lastErr = ''; $hold = Get-Date
   while ($true) {
     try {
       if (-not $path) { $path = Find-UpsPath; if (-not $path) { throw 'Powercom UPS (USB 0D9F:0004) not found' } }
       $cur = [PcmUpsBeeper]::Read($path)
       $flags = Get-UpsFlags $path
-      $key = "$cur|$flags"
-      if ($key -ne $prev) {
+      # A poll can fall between two status replies. Log missing flags only with a beeper change
+      # or after 12 polls in a row.
+      if ($flags -eq '?') { $missed++ } else { $missed = 0 }
+      if ($cur -ne $prevCur -or ($flags -ne $prevFlags -and ($flags -ne '?' -or $missed -ge 12))) {
         $src = Get-PowerSource $flags
         Log ("state: beeper=" + (Get-StateName $cur) + " flags=$flags power=$src")
-        $prev = $key
+        $prevCur = $cur; $prevFlags = $flags
       }
       if ($cur -eq 2 -and (Get-Date) -ge $hold) {
         [PcmUpsBeeper]::Toggle($path)
@@ -227,7 +240,7 @@ try {
   $current = [PcmUpsBeeper]::Read($path)
   if ($Status) {
     if ($Detailed) {
-      $flags = if ($ProductId -eq '0004') { Get-UpsFlags $path } else { '?' }
+      $flags = if ($ProductId -eq '0004') { Get-UpsFlags $path 4000 } else { '?' }
       [pscustomobject]@{
         Device = 'Powercom USB HID'
         UsbId = "0D9F:$ProductId"
