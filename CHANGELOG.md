@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.2
 
 - Treat a UPS that opens but returns no usable data as a failed read. The publisher sends `unavailable` for all nine states after two such reads, so the feed status reports `ups_unreadable` instead of `ok`. Without `-IntervalSeconds`, the script stops with an error and publishes nothing.
 - Read the power source and flags of `Mute-UpsBeeper.ps1` only from a complete status reply. Leftovers of an earlier reply could show `mains` from old data. `-Status -Detailed` now waits up to four seconds for a reply and otherwise shows `unknown`. The watch log shows `flags=?` when the beeper changes between two replies, or after 12 polls without one. Muting does not depend on these flags.
